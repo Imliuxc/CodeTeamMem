@@ -12,7 +12,6 @@ from . import demo
 from .store import Store
 from ..harness.common import read, write
 from ..harness.factory import Factory
-from ..harness.act_stream_builder import ActStreamSession, interleave, verify
 from ..harness.budget_guard import pages
 
 
@@ -22,7 +21,7 @@ class Conflict(ValueError): pass
 def initial():
     return {'status':'READY', 'completed_stage':0, 'active_stage':None, 'gate':False,
             'failures':{}, 'revision':0, 'progress':None, 'dialogue':[], 'facts':[],
-            'results':{}, 'error':None, '_factory':Factory().state, '_session':None,
+            'results':{}, 'error':None, '_factory':Factory(stages=5).state, '_session':None,
             '_input_hash':None, '_attempts':{}}
 
 
@@ -39,12 +38,11 @@ class Controller:
             return self.change(action, **args)
         finally: self.lock.release()
 
-    def create(self, *, demo_mode=False, dataset=None, case=None, all_cases=False, fail_stage=None):
+    def create(self, *, demo_mode=False, fail_stage=None):
         if demo_mode:
-            if dataset or case or all_cases: raise ValueError('demo and dataset selectors are exclusive')
-            if fail_stage is not None and fail_stage not in range(1,5): raise ValueError('invalid injected stage')
+            if fail_stage is not None and fail_stage not in range(1,6): raise ValueError('invalid injected stage')
             selected = [demo.fixture()]
-            config = {'demo':True, 'fail_stage':fail_stage, 'seeds':selected}
+            config = {'demo':True, 'fail_stage':fail_stage, 'fixtures':selected}
             source = 'mock'
         else:
             raise ValueError("single-case artifact replay retired; use factory --project")
@@ -63,26 +61,26 @@ class Controller:
         if action == 'approve':
             if not state['gate']: raise Conflict('no Gate awaiting approval')
             state['gate'] = state['_factory']['gate'] = False
-            state['status'] = 'LOCKED' if state['completed_stage'] == 3 else 'READY'
+            state['status'] = 'COMPLETE' if state['completed_stage'] == 5 else 'LOCKED' if state['completed_stage'] == 4 else 'READY'
             state['revision'] += 1
             self.store.save(run, case, state, 'gate_approved')
         elif action == 'retry':
             if state['status'] not in {'FAILED','INTERRUPTED'}: raise Conflict('only a failed/interrupted stage can retry')
             state.update(status='READY', error=None)
-            if state['active_stage'] == 3:
+            if state['active_stage'] == 4:
                 state.update(_session=None, _input_hash=None, progress=None, dialogue=[], facts=[])
             state['revision'] += 1
             self.store.save(run, case, state, 'retry_prepared', {'stage':state['active_stage']})
         else:
             if state['gate']: raise Conflict('approve Gate first; approval does not execute the next stage')
             if state['status'] not in {'READY','WAITING_STEP','LOCKED'}: raise Conflict('stage is not ready for step')
-            if state['completed_stage'] == 4: raise Conflict('run complete')
+            if state['completed_stage'] == 5: raise Conflict('run complete')
             config = self.store.config(run)
-            seed = next(s for s in config['seeds'] if s['id'] == case)
-            self.step(run, case, config, seed, state)
+            fixture = next(s for s in config['fixtures'] if s['id'] == case)
+            self.step(run, case, config, fixture, state)
         return self.store.view(run)
 
-    def step(self, run, case, config, seed, state):
+    def step(self, run, case, config, fixture, state):
         stage = state['completed_stage'] + 1
         continuing = state['status'] == 'WAITING_STEP'
         state.update(status='RUNNING', active_stage=stage, error=None)
@@ -91,21 +89,20 @@ class Controller:
             key = str(stage)
             state['_attempts'][key] = state['_attempts'].get(key,0)+1
         self.store.save(run, case, state, 'turn_started' if continuing else 'stage_started', {'stage':stage, 'attempt':state['_attempts'][str(stage)]})
-        factory = Factory(state['_factory'])
+        factory = Factory(state['_factory'], stages=5)
         try:
             if config['demo'] and config['fail_stage'] == stage: raise ValueError('Explicit Mock failure injection')
-            if stage == 3:
-                done = self.stream_step(run, case, config, seed, state)
+            if stage == 4:
+                done = self.stream_step(run, case, config, fixture, state)
                 if not done:
                     state['status'] = 'WAITING_STEP'
-                    self.store.save(run, case, state, 'waiting_step', {'stage':3})
+                    self.store.save(run, case, state, 'waiting_step', {'stage':4})
                     return
             elif config['demo']:
                 state['results'][str(stage)] = {'source':'mock', 'summary':'离线技术夹具通过；不是模型测量结果。'}
             factory.advance(stage, lambda _: True, mode='supervised')
-            state.update(completed_stage=stage, active_stage=None, gate=stage < 4,
-                         status='COMPLETE' if stage == 4 else 'LOCKED' if stage == 3 else 'GATE')
-            if stage == 4: factory.state['gate'] = False
+            state.update(completed_stage=stage, active_stage=None, gate=True,
+                         status='GATE')
             state['_factory'] = factory.state
             self.store.save(run, case, state, 'stage_completed', {'stage':stage, 'gate':state['gate']})
         except Exception as exc:
@@ -114,39 +111,26 @@ class Controller:
             except Exception: pass
             state['_factory'] = factory.state
             state.update(status=factory.state['status'], failures=deepcopy(factory.state['failures']), error=str(exc), gate=False)
-            # Errors are operator-visible; never serialize input seed or future dialogue.
+            # Errors are operator-visible; never serialize input fixture or future dialogue.
             self.store.save(run, case, state, 'circuit_open' if state['status'] == 'CIRCUIT_OPEN' else 'stage_failed',
                             {'stage':stage, 'error':str(exc), 'proposal':factory.state.get('proposal')})
 
-    def stream_step(self, run, case, config, seed, state):
-        rows, events, symbols = None, [], []
-        session = ActStreamSession(seed, symbols, snapshot=state['_session'])
-        current_act = session.machine.act['id']
-        visible = session.ledger.view(current_act)
-        round_in_act = session.machine.turns + 1
-        index = len(session.stream)
-        generate = demo.generate
-        def emit_evidence(at_turn):
-            for event in events:
-                if event.get('after_turn') != at_turn: continue
-                if event['kind'] not in {'tool_log','git_diff','pytest','pr_review'}: raise ValueError('unknown evidence kind')
-                for number, chunk in enumerate(pages(json.dumps(event, ensure_ascii=False))):
-                    self.store.save(run, case, state, 'evidence_page', {'kind':event['kind'], 'page':number+1,'text':chunk})
-        if index == 0: emit_evidence(0)
-        session.step(generate)
-        state['_session'] = session.snapshot()
-        state['dialogue'] = deepcopy(session.stream)
-        state['facts'] = visible
-        state['progress'] = dict(session.progress(), last_act=current_act, last_turn=round_in_act)
-        self.store.save(run, case, state, 'turn_completed', {'stage':3, 'act':current_act,
-            'turn_in_act':round_in_act, 'turn':session.stream[-1], 'done':session.done})
-        emit_evidence(index+1)
-        if not session.done: return False
-        proof = demo.verification(seed)
-        result = verify(session.stream, symbols, seed.get('banned_meta_words',[]), proof['role_scores'],proof['full_score'],seed['roles'])
-        state['results']['3'] = {'source':'mock' if config['demo'] else 'artifact',
-            'summary':'Mock 验真通过（合成分数）' if config['demo'] else '整段产物校验通过（使用已有盲测分数）', 'verification':result}
-        return True
+    def stream_step(self, run, case, config, fixture, state):
+        skeleton = fixture['skeleton']
+        index = len(state['dialogue'])
+        event = skeleton[index]
+        state['dialogue'].append({k:event[k] for k in ('seq','week','role','kind','text')})
+        state['facts'] = []
+        done = index + 1 == len(skeleton)
+        state['_session'] = {'next_event': index + 1}
+        state['progress'] = dict(week=event['week'], total_turns=index+1, done=done, turns=index+1, exit_condition='skeleton_complete',
+                                 facts_met=True, exit_met=done, min_turns=1, max_turns=len(skeleton))
+        self.store.save(run, case, state, 'turn_completed', {'stage':4, 'turn':state['dialogue'][-1], 'done':done})
+        if done:
+            proof = demo.verification(fixture)
+            if proof.get('passed') is not True: raise ValueError('Mock verification failed')
+            state['results']['4'] = {'source':'mock', 'summary':'V2 Mock 骨架验真通过；不是模型测量。'}
+        return done
 
 
 def main():
@@ -155,10 +139,8 @@ def main():
     commands = p.add_subparsers(dest='action', required=True)
     create = commands.add_parser('create')
     source = create.add_mutually_exclusive_group(required=True)
-    source.add_argument('--demo', action='store_true'); source.add_argument('--dataset')
-    select = create.add_mutually_exclusive_group()
-    select.add_argument('--case'); select.add_argument('--all', action='store_true')
-    create.add_argument('--fail-stage', type=int, choices=range(1,5))
+    source.add_argument('--demo', action='store_true')
+    create.add_argument('--fail-stage', type=int, choices=range(1,6))
     for name in ['step','approve','retry','status']:
         q = commands.add_parser(name)
         q.add_argument('--run', required=name != 'status'); q.add_argument('--case')
@@ -177,8 +159,7 @@ def main():
             result = request('/api/runs/'+args.run if args.run else '/api/runs')
         else:
             if args.action == 'create':
-                payload = {'action':'create', 'demo_mode':args.demo, 'dataset':args.dataset,
-                           'case':args.case, 'all_cases':args.all, 'fail_stage':args.fail_stage}
+                payload = {'action':'create', 'demo_mode':args.demo, 'fail_stage':args.fail_stage}
             else:
                 view = request('/api/runs/'+args.run)
                 choices = [c for c in view['cases'] if args.case is None or c['id'] == args.case]

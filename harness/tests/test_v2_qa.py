@@ -25,7 +25,11 @@ def test_validation_uses_all_contexts_and_role_facts(project):
     history={r['id'] for r in project.compiled['clawback_01']['instances'] if r['set']=='history'}
     for r in rows:
         assert not history & r['expected'].keys()
-        assert 'expected' not in json.loads(v2_qa.prompt(r))
+        payload=json.loads(v2_qa.prompt(r))
+        assert set(payload)=={'context','regime','memory_text','public_policy','snapshot','question','output_schema'}
+        assert not {'expected','gold','hidden_tests','wrong_paths','item_id','repeat','temperature'} & payload.keys()
+        hidden_ids={x['id'] for x in project.compiled['clawback_01']['instances'] if x['set'] in ('qa','hidden')}
+        assert all(x not in v2_qa.prompt(r) for x in hidden_ids)
         if r['regime'].startswith('single_role:'):
             assert {e['role'] for e in r['memory_text']}=={r['regime'].split(':')[1]}
     assert all(r['temperature']==project.config['prior_probe']['temperature'] for r in rows if r['regime']=='prior_probe')

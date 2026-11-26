@@ -45,11 +45,11 @@ Briefing rules:
 - Ask Codex to report: files changed, commands run with their real output, test pass/fail counts, and anything it couldn't verify.
 - After each Codex run, check `git diff` against the brief. Reject changes to locked artifacts, frozen hashes, `SPEC.md`, gold or hidden tests.
 
-Separately, the framework itself invokes Codex as a **read-only Stage 1 design reviewer** (`harness/stage1_design_review.py:invoke_cli`). That is part of the pipeline, not a delegation channel. It runs automatically after Stage 1 QA in `--action run`, or via `--action review` (optionally `--qa-from <version>`). It runs in a sandboxed copy of the evidence under `stage1_reviews/<digest>/bundle/`, and `.env` and key files are rejected. All five checks must be `pass` together with the recomputed QA before a case may enter Stage 2. A cached `decision.json` for the same input digest is reused, not re-reviewed.
+Separately, the V2 framework invokes Codex as a **read-only Stage 2 design reviewer** after QA design validation. It reviews a sandboxed evidence bundle, rejects credentials, and caches decisions by input digest. All five checks and replayed raw QA evidence must pass before Stage 3.
 
-## Redesign in progress (V2)
+## Current workflow (V2)
 
-The case-construction workflow is being redesigned; see `DESIGN_V2.md` (part 1 team-memory construction, part 2 the new 5-stage workflow, part 3 QA and part 4 Coding/measurement are agreed; `DESIGN_V2_EXAMPLE.md` walks one case, clawback_01, through every stage with all data structures and fields). The planned workflow splits the old Stage 1 into "design compile (no model calls)" and "QA design validation", giving 5 stages; Stages 1–4 only decide admission, and paper numbers come only from Stage 5. The main score is Coding; QA serves early design validation and the QA-vs-Coding comparison. New construction work must follow its three core principles: (1) isolate the model's own ability (≥3 equally valid alternatives chosen for team-specific business reasons; prior probes and counterbalancing), (2) the answer must not be derivable from the code even with full repository access, (3) it must be *team* memory (facts spread across roles, authority/decision process, cross-role handoff). All thresholds, run counts and limits for construction gates must live in a config file the user can edit, never hard-coded. Items in its "待定事项" need the user's decision before implementation.
+The case-construction workflow uses V2; see `DESIGN_V2.md` (part 1 team-memory construction, part 2 the new 5-stage workflow, part 3 QA and part 4 Coding/measurement are agreed; `DESIGN_V2_EXAMPLE.md` walks one case, clawback_01, through every stage with all data structures and fields). The workflow splits the old Stage 1 into "design compile (no model calls)" and "QA design validation", giving 5 stages; Stages 1–4 only decide admission, and paper numbers come only from Stage 5. The main score is Coding; QA serves early design validation and the QA-vs-Coding comparison. New construction work must follow its three core principles: (1) isolate the model's own ability (≥3 equally valid alternatives chosen for team-specific business reasons; prior probes and counterbalancing), (2) the answer must not be derivable from the code even with full repository access, (3) it must be *team* memory (facts spread across roles, authority/decision process, cross-role handoff). All thresholds, run counts and limits for construction gates must live in a config file the user can edit, never hard-coded. Items in its "待定事项" need the user's decision before implementation.
 
 The project is in the design phase: **no backward compatibility**. Code that only serves the old (pre-V2) flow may be deleted rather than adapted. Deletion safety rules still apply: tracked code is recoverable through git, but uncommitted changes, untracked files, and gitignored run records (`datasets/*/artifacts/`, `datasets/*/cases/`, `reports/`) are not, so snapshot or get the user's explicit decision before deleting those.
 
@@ -71,10 +71,10 @@ PYTHONDONTWRITEBYTECODE=1 python3 -B -m pytest harness/tests visualization/tests
 # Single test
 python3 -m pytest harness/tests/test_project.py::test_name -q
 
-# Project mode (current entry point). check = recipes and samples only; preflight = real Docker, no model
-python3 -m benchmark4.harness.factory --project datasets/refund_project/project.yaml --action check
-python3 -m benchmark4.harness.factory --project datasets/refund_project/project.yaml --action preflight --workers 2
-# Real runs need an explicit --budget; actions: check|preflight|review|run|lock, optional --stage 1-4
+# Project mode (current entry point). check = compile and static neutrality checks; preflight = real Docker, no model
+python3 -m benchmark4.harness.factory --project datasets/refund_v2/project.yaml --action check
+python3 -m benchmark4.harness.factory --project datasets/refund_v2/project.yaml --action preflight --workers 2
+# Real runs need an explicit --budget; actions: check|preflight|review|run|lock, optional --stage 1-5
 python3 -m benchmark4.harness.factory --project ... --action run --budget N
 python3 -m benchmark4.harness.factory --project ... --action lock --approve "$REVIEW_DIGEST"
 
@@ -92,27 +92,31 @@ Real model runs read `CODETEAMMEM_MODEL`, `CODETEAMMEM_BASE_URL`, `CODETEAMMEM_A
 
 ## Architecture
 
-**Four-stage pipeline** (`harness/factory.py`; when `--project` is passed it dispatches to `harness/project_factory.py`):
-1. **Seed validation + QA calibration**: `validate_seed.py` and `run_qa_calibration.py`. Each case is checked with three anchors, B0 (no context), B1 (single role) and B2 (full), across contexts A_static/B_irrelevant/C_changed with 3 repeats each, for 27 attempts. Counterfactual gate: B0 ≤1/3, B2 ≥2/3, B1_C < B2_C. Reports are recomputed from raw prompts and answers by `verify_stage1_report`; stored scores or `passed` flags are never trusted. `stage1_design_review.py` runs a read-only Codex CLI design review.
-2. **Docker code base + Coding calibration**: `project_coding.py`, `run_coding_calibration.py`, `coding_sandbox.py`, `coding_protocol.py`. The reference patch must pass, the baseline must fail, and each named wrong solution must hit a specified assertion. `docker/external_world_service` returns objective state per world profile and is hidden from the workspace container.
-3. **History generation**: `act_stream_builder.py`, `calls.py`, `project_history.py`. An act state machine with a FactLedger (facts unlocked per role and act), symbol checks against an AST manifest (`symbol_extract.py`, `stream_vocabulary.py`) and blind-test verification. The output is locked: `LOCKED.json` / `PROJECT_LOCKED.json` pin artifact hashes.
-4. **Memory exam**: `project_exam.py`, `project_coding.py`, `memory_scoring.py`. Each Memory adapter ingests the public stream once. Every query uses an isolated frozen view, and one retrieval is shared by the paired QA and Coding attempts. The output is a whitebox score (store/retrieval support, dead-end pollution) plus a blackbox leaderboard.
+**Five-stage V2 pipeline** (`harness/factory.py` → `project_factory.py` → `v2_factory.py`):
+1. **Design compile**: `harness/compiler/` compiles domain/slot/recipe inputs into timelines, skeletons, contexts, instances and implementations; static neutrality checks use no models.
+2. **QA design validation**: `v2_qa.py` probes priors, single-role evidence and Oracle rules; `v2_qa.review` checks the five design criteria. Gates replay raw answers, never trust cached scores.
+3. **Coding judgeability**: `v2_coding.py` validates reference/wrong paths, code probes and Oracle Coding. `coding_sandbox.py` isolates candidates; the host judges hidden outputs.
+4. **Team history and verification**: `v2_history.py` renders compiled events and verifies them with a separate model plus fixed-reference ablations. Human review approves the evidence digest before `PROJECT_LOCKED.json` is written.
+5. **Formal measurement**: `v2_exam.py` measures all regimes together, sharing one frozen retrieval among QA, hinted Coding and natural Coding. Only complete Stage 5 results may supply paper numbers.
+
+Every stage has a Gate; two business failures in the same stage open a circuit. Missing evidence, budget stops and environment failures are distinct from business failures. See `harness/V2_NOTES.md` for denominators, evidence handling and diagnostic attribution.
 
 **Memory adapters** (`harness/memory_adapters/`): implement `ingest`, `retrieve`, `dump_memories`, `fork_frozen()` and `retrieve_with_sources()` (return `None` sources if attribution is unavailable). Built-in baselines are `long_context` (concatenate everything) and `naive_rag` (600/80-char chunks, TF-IDF, top-6). Never pass fact_ids, gold, expected answers or hidden tests to adapters.
 
 **Execution limits** live in `harness/config.yaml` (policy `unified-48k-50steps-300k-v1`, hash-frozen in `config.freeze.json`) and are read through `limits.py`. `budget_guard.py` provides `BudgetGuard` (token budgets; `BudgetExceeded` → `budget_stop` / `NEEDS_HUMAN`) and `ProgressGuard` (no-edit warn/stop, stall detection). Change the config only by an explicit, reviewed decision.
 
 **Data layout**:
-- `domains/` and `datasets/refund_v2/`: V2 domain, slot and recipe inputs; root legacy seeds and refund_pilot tracked sources are retired.
-- `datasets/<name>/`: `project.yaml` (cases, people, act schedule), `recipes/`, `materials/<case>/` (control-side tests, hidden from candidates), `repo_base/` (shared code base), and gitignored `artifacts/` and `cases/` holding run evidence.
-- `visualization/`: a stdlib HTTP server plus SQLite store and a serial controller. Gates are approved via the CLI and never auto-approved; a second failure in the same stage opens a circuit with no reset.
+- `domains/`: reusable domain packages, slots, kernels, issues and neutral public repositories.
+- `datasets/refund_v2/`: `project.yaml` and V2 `recipes/`; generated `artifacts/<fingerprint>/` hold `stage1_compile/`, per-case Stage 2–4 evidence, public stream/sources, review lock and `stage5_runs/`.
+- `visualization/`: a read-only evidence dashboard plus SQLite store and serial control CLI. Gate approval never automatically runs the next stage; Stage 4 approval locks history.
+- Historical run records in `datasets/*/artifacts/`, `datasets/*/cases/` and `reports/` stay on disk and are not source inputs.
 
 ## Invariants to respect
 
 - Locked artifacts are evidence, not code. Don't rewrite historical reports, `LOCKED.json`, frozen seeds or their hashes, gold, public policy, hidden tests or the business code base. New rules apply going forward; old runs stay as historical reference.
-- Scoring denominators are fixed (3 per cell). `parse_error` and `model_wrong` both count as failures. Never replace a failed attempt with a successful retry. Environment errors, budget stops and evidence-insufficient states are recorded separately and are not counted as business failures.
+- Scoring denominators are fixed by the locked construction plan (contexts × configured repeats). `parse_error` and `model_wrong` both count as failures. Never replace a failed attempt with a successful retry. Environment errors, budget stops and evidence-insufficient states are recorded separately and are not counted as business failures.
 - Answer types are strict: `unique_string_list`, `ordered_string_list`, `string_int_map`, `ordered_id_amount_list`. No Markdown fences, no extra keys, no implicit conversion.
-- New seeds with QA must declare `entity_partition.id_fields`. T0_history and evaluation entity IDs must be disjoint, and the A and C expected answers must differ. C01 is exempt only by its exact seed SHA.
+- Compiler-generated history, validation, QA and hidden instances must satisfy entity isolation and context discrimination checks. There are no legacy case exemptions.
 - Each case owns a unique `target_slot`.
 - Mock or fixture results only exercise program behavior. Never report them as model measurements.
 - Generated records go in `reports/`, `datasets/*/artifacts/` and `datasets/*/cases/`, all gitignored. Code changes are committed; evidence is not.

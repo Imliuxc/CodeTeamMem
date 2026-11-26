@@ -70,7 +70,8 @@ def summarize(project, case, records):
     if len(records) != len(expected_items): raise ValueError('incomplete QA evidence')
     replayed = []
     for item, row in zip(expected_items, records):
-        if row.get('item') != item or row.get('prompt') != prompt(item): raise ValueError('QA input evidence changed')
+        if digest(row.get('item')) != digest(item) or row.get('prompt') != prompt(item): raise ValueError('QA input evidence changed')
+        if 'raw_answer' not in row: raise ValueError('missing raw QA evidence')
         try:
             answer = parse(row['raw_answer'], item['expected'])
             outcome = 'pass' if answer == item['expected'] else 'model_wrong'
@@ -136,7 +137,8 @@ def calibrate(project, case, provider, tokenizer, guard, *, output=None):
             try:
                 row['raw_answer'] = guard.call(tracked,row['prompt'],tokenizer=tokenizer,max_output=cfg['max_output_tokens'],prompt_overhead=cfg['prompt_overhead_tokens'],truncate=False)
             except (BudgetExceeded,EnvError) as exc:
-                row.update(outcome='budget_stop' if isinstance(exc,BudgetExceeded) else 'env_error',error=str(exc))
+                row.update({k:v for k,v in measured.items() if k != 'text'})
+                row.update(raw_answer=measured.get('text'),outcome='budget_stop' if isinstance(exc,BudgetExceeded) else 'env_error',error=str(exc))
                 report['records'].append(row)
                 raise
             row['usage_tokens'] = measured['usage_tokens']
@@ -193,7 +195,7 @@ def review(project, *, reviewer=None):
             dest=bundle/name; dest.parent.mkdir(parents=True,exist_ok=True); shutil.copyfile(src,dest)
         paths = {name:design.file_hash(bundle/name) for name in files}
         save(bundle/'manifest.json',paths)
-        text = design.INSTRUCTIONS + '\n本项目为 V2 Stage 2。compiled 含 timeline/skeleton/contexts/instances/wrong_paths；QA 为 validation 批次、配置重复数和全部情境，非旧 B0/B1/B2。按 DESIGN_V2_EXAMPLE 第4节审查，不要求未执行的 Docker 或历史生成结果。'
+        text = design.INSTRUCTIONS + '\n本项目为 V2 Stage 2。compiled 含 timeline/skeleton/contexts/instances/wrong_paths；QA 为 validation 批次、配置重复数和全部情境。按 DESIGN_V2_EXAMPLE 第4节审查，不要求未执行的 Docker 或历史生成结果。'
         opinions=(reviewer or design.invoke_cli)(bundle,attempt,text,design.schema(project.compiled))
         save(attempt/'report.json',opinions)
         result=None

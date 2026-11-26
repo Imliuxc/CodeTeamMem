@@ -1,24 +1,11 @@
-"""Synthetic technical fixture; never a business case or measured model result."""
-from copy import deepcopy
-
-
+"""V2 skeleton Mock fixture: synthetic, never model measurements."""
 def fixture():
-    return {
-        'id': 'technical_demo', 'roles': ['pm_lead', 'dev_backend'],
-        'facts': [
-            {'id':'f1','role':'pm_lead','unlock_act':1,'text':'第一幕的技术占位事实。'},
-            {'id':'f2','role':'dev_backend','unlock_act':2,'text':'第二幕才可见的技术占位事实。'}],
-        'acts': [
-            {'id':1,'min_turns':2,'max_turns':3,'exit_condition':'fact_ids','required_facts':['f1']},
-            {'id':2,'min_turns':2,'max_turns':3,'exit_condition':'fact_ids','required_facts':['f2']}],
-        'banned_meta_words':['gold','benchmark','unlock_act'],
-    }
+    return {'id':'technical_demo', 'format':'v2', 'skeleton':[
+        {'seq':i,'week':i//2+1,'role':role,'kind':'dialogue','text':text}
+        for i,(role,text) in enumerate([
+            ('pm_lead','第一周的 Mock 提议。'),('dev_backend','第一周的 Mock 证据。'),
+            ('pm_lead','第二幕才可见的 Mock 决定。'),('dev_backend','第二周的 Mock 接手。')])]}
 
 
-def generate(view):
-    fact = view['facts'][-1]
-    return {'role':fact['role'], 'fact_ids':[fact['id']], 'text':fact['text']}
-
-
-def verification(seed):
-    return {'role_scores':dict.fromkeys(seed['roles'],0), 'full_score':1}
+def verification(fixture):
+    return {'passed':True,'source':'mock'}

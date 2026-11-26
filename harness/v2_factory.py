@@ -7,7 +7,7 @@ from .common import read
 from .factory import Factory
 from .project import save, digest, tree
 from .project_factory import Batch, exclusive, require_batch
-from .stage1_errors import CalibrationFailed, EnvError
+from .stage1_errors import CalibrationFailed, EnvError, EvidenceInsufficient
 from .stage1_provider import OpenAIChatProvider, Utf8BoundTokenizer
 
 
@@ -19,7 +19,7 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
     project.assert_inputs()
     state_path = project.out/'state.json'
     state = read(state_path) if state_path.exists() else None
-    factory = Factory(state, stages=5, case_id=project.spec['id'])
+    factory = Factory(state, stages=5, case_id=project.spec['id'], execution=project.execution)
     cases = project.spec['cases']
     tokenizer = tokenizer or Utf8BoundTokenizer()
     run_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')+'-'+uuid4().hex[:8]
@@ -100,6 +100,10 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
             require_batch(results)
             project.assert_inputs()
             if stage == 2:
+                failed_checks = {check for row in results.values()
+                                 for check in row['value']['qa_gate']['failed_checks']}
+                if failed_checks == {'negative_control_evidence'}:
+                    raise EvidenceInsufficient('Negative-control parse errors cannot establish low ability; review evidence before rerunning QA')
                 review = v2_qa.review(project, reviewer=reviewer)
                 return all(row['passed'] for row in review['cases'].values())
             passed = all(row['value']['gate']['passed'] for row in results.values())

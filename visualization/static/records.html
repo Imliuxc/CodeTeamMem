@@ -5,16 +5,16 @@
 <section class="page-title"><div><div class="eyebrow">PROMPTS · RESPONSES · EVIDENCE</div><h1>这次运行，逐条看清楚<span class="title-dot">.</span></h1><p>查看已保存的实际输入、模型原始回答、判分与 Token 用量。</p></div><span class="read-badge">◉ READ ONLY</span></section>
 <p id="scan-status" class="scan-status" role="status">正在连接索引…</p>
 <section id="qa-result" aria-label="最近一期正式 QA" hidden></section>
-<div id="record-empty" class="empty"><h2>尚无可读取的调用记录</h2><p>读取 datasets 下的 qa_calibration_runs/*.json；不包含 Mock 演示，不启动任何模型调用。</p></div>
+<div id="record-empty" class="empty"><h2>尚无可读取的调用记录</h2><p>读取 datasets 下的 artifacts/*/cases/*/stage2_qa.json；不包含 Mock 演示，不启动任何模型调用。</p></div>
 <div id="record-read-error" class="record-warning" role="alert" hidden></div>
 <div id="record-workspace" hidden>
 <section class="panel"><div class="panel-heading"><div><span class="eyebrow">SAVED QA RUN</span><h2 id="record-title">—</h2></div><span id="record-status" class="status-pill"></span></div>
 <div class="record-meta" id="record-meta"></div><p id="record-path" class="record-path"></p><div id="record-errors" class="record-warning" hidden></div>
-<p class="record-explanation">B0：无团队记录；B1：历史压缩记录；B2：完整结构化规则。A/B/C 是三个评测情境；实际内容以每条 Prompt 为准。</p>
+<p class="record-explanation">V2 regime 是保存的记忆条件；context 包括编译出的 A/B/C 变体，实际输入以每条 Prompt 为准。</p>
 <div id="score-grid" class="score-grid"></div><p class="record-explanation">每格为“正确数 / 该格已保存请求数”，包含错误记录；下方显示报告保存的分数，不重新判分。单次模型答错不等于整个阶段失败。</p>
 <details><summary>调用配置与输入哈希</summary><pre id="record-config"></pre></details></section>
 <section class="panel"><div class="panel-heading"><div><span class="eyebrow">REQUESTS</span><h2>选择一次调用</h2></div><span id="filtered-count" class="quiet-label"></span></div>
-<div class="record-filters"><label>锚点<select id="anchor-filter"><option value="">全部</option><option>B0</option><option>B1</option><option>B2</option></select></label><label>情境<select id="context-filter"><option value="">全部</option><option>A</option><option>B</option><option>C</option></select></label><label>判分<select id="outcome-filter"><option value="">全部</option><option value="pass">正确</option><option value="model_wrong">答案不符</option><option value="parse_error">解析失败</option><option value="env_error">环境错误</option></select></label><label class="call-picker">调用记录<select id="call-picker"></select></label></div>
+<div class="record-filters"><label>记忆条件<select id="regime-filter"><option value="">全部</option><option>no_memory</option><option>single_role</option><option>oracle_rule</option><option>full_facts</option></select></label><label>情境<select id="context-filter"><option value="">全部</option><option>A</option><option>B</option><option>C</option></select></label><label>判分<select id="outcome-filter"><option value="">全部</option><option value="pass">正确</option><option value="model_wrong">答案不符</option><option value="parse_error">解析失败</option><option value="env_error">环境错误</option></select></label><label class="call-picker">调用记录<select id="call-picker"></select></label></div>
 <div id="call-table" class="call-table"></div></section>
 <section id="call-detail" class="panel" hidden><div class="panel-heading"><div><span class="eyebrow">SELECTED REQUEST</span><h2 id="call-title"></h2></div><a id="call-download" class="records-link inline" target="_blank" rel="noopener">打开该条 JSON ↗</a></div>
 <div id="call-meta" class="record-meta"></div>

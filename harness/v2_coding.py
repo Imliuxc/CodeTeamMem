@@ -229,6 +229,9 @@ def stage3(project, case, provider, tokenizer, guard, sandbox_factory=None):
         from .budget_guard import BudgetExceeded
         if isinstance(exc, (BudgetExceeded, EnvError)):
             report['stop'] = {'outcome': 'budget_stop' if isinstance(exc, BudgetExceeded) else 'env_error', 'error': str(exc)}
+            report['stop'].update(getattr(exc, 'trial_evidence', {}))
+            if 'repeat' in locals():
+                records.append(dict(regime=regime, context=context, repeat=repeat, **report['stop']))
         raise
     finally:
         report['budget_accounted_tokens'] = guard.spent

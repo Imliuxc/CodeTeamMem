@@ -39,12 +39,9 @@ def file_tokens(files):
     return result
 
 
-def future_only(seed):
-    """Controller-only deny set, never serialized as generation instructions."""
-    profiles=seed.get('external_profiles',{})
-    old=profiles.get('T0_history',{}).get('default',{})
-    changed=profiles.get('C_changed',{}).get('default',{})
-    return scalar_tokens(changed)-scalar_tokens(old)-BASICS
+def future_only(public_values, future_values):
+    """Explicit controller-only future tokens; never a generation instruction."""
+    return scalar_tokens(future_values)-scalar_tokens(public_values)-BASICS
 
 
 class TurnValidationError(ValueError):

@@ -1,9 +1,5 @@
 """Python AST symbols and explicit leak scanning/cleaning utilities."""
 import ast
-import io
-import re
-import tokenize
-from .common import write
 
 
 def extract(source):

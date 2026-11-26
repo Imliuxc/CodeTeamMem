@@ -19,66 +19,60 @@ def select(catalog, kind):
     return next(k for k,v in catalog.items() if v.kind==kind)
 
 
+def project(tmp_path,name='v'):
+    p=tmp_path/'dataset/artifacts'/name
+    (p/'stage1_compile').mkdir(parents=True)
+    return p
+
+
 def test_batch_identity_counts_and_mutable_report(tmp_path):
-    v=Reviews(tmp_path)
-    version=tmp_path/'dataset/artifacts/projects/v'
-    case=version/'cases/sample'
-    qa={'records':[dict(anchor='B2',context='C',repeat=1,prompt='verbatim',expected=['x'],
-                        raw_answer='[]',outcome='model_wrong',credentials='forbidden')]}
-    path=save(case/'qa.json',qa)
-    original=path.read_bytes()
-    batch=save(version/'batches/one/stage1.json',{'sample':{'status':'failed','error':'gate'}})
-    rid=v.list()[0]['id']
-    group=select(v.catalog(rid)[1],'qa')
-    assert v.overview(rid)['summary']=='停在第 1 阶段 · 1 道题，0 道通过'
+    v=Reviews(tmp_path);version=project(tmp_path)
+    qa={'records':[dict(regime='full_facts',context='C',repeat=1,prompt='verbatim',expected=['x'],raw_answer='[]',outcome='model_wrong',credentials='forbidden')]}
+    path=save(version/'cases/sample/stage2_qa.json',qa);original=path.read_bytes()
+    rid=v.list()[0]['id'];group=select(v.catalog(rid)[1],'qa')
+    assert v.overview(rid)['summary']=='V2 · 已有第 2 / 5 阶段产物'
     assert v.overview(rid)['counts']=={'sample':{'total':1,'scored':1}}
-    assert v.query(rid,group)[0]['title']=='完整记忆 · 环境 C · 第 1 次'
+    assert v.query(rid,group)[0]['title']=='完整事实 · 环境 C · 第 1 次'
     detail=v.query(rid,group,'0')
     assert detail['fields']['prompt']=='verbatim' and 'credentials' not in str(detail)
     assert v.query(rid,group,'0',source_only=True)['record']['raw_answer']=='[]'
-    assert {g.stage for g in v.catalog(rid)[1].values()}=={1}
-    save(version/'batches/two/stage1.json',{'sample':{'status':'ok'}})
-    assert all(g.kind!='qa' for g in v.catalog(rid)[1].values())
-    save(batch.parent/'sample/qa.json',qa)
-    assert select(v.catalog(rid)[1],'qa')
-    assert path.read_bytes()==original
+    assert {g.stage for g in v.catalog(rid)[1].values()}=={2}
+    other=project(tmp_path,'v2');save(other/'cases/sample/stage2_qa.json',{'records':[]})
+    assert len(v.query(rid,group))==1 and path.read_bytes()==original
 
 
 def test_incremental_call_and_symlink(tmp_path):
-    p=tmp_path/'d/cases/c/qa_calibration_runs/0001.json'
+    p=project(tmp_path)/'cases/c/stage2_qa.json'
     save(p,{'records':[dict(prompt='a')]})
-    v=Reviews(tmp_path); rid=v.list()[0]['id']; g=select(v.catalog(rid)[1],'qa')
+    v=Reviews(tmp_path);rid=v.list()[0]['id'];g=select(v.catalog(rid)[1],'qa')
     rev=v.overview(rid)['groups'][0]['revision']
     save(p,{'records':[dict(prompt='a'),dict(prompt='b')]})
     assert v.overview(rid)['groups'][0]['revision']!=rev
     assert len(v.query(rid,g))==2 and v.query(rid,g,'0')['fields']['prompt']=='a'
-    with pytest.raises(KeyError): v.query(rid,g,'-1')
-    p.unlink(); p.symlink_to(Path(__file__))
-    with pytest.raises(KeyError): v.query(rid,g,'0')
+    with pytest.raises(KeyError):v.query(rid,g,'-1')
+    p.unlink();p.symlink_to(Path(__file__))
+    with pytest.raises(KeyError):v.query(rid,g,'0')
 
 
 def test_stream_prefix_and_failed_generation(tmp_path):
-    c=tmp_path/'d/cases/c'; a=c/'stage3_runs/0001'
-    first=dict(kind='dialogue',act=1,role='one',text='now')
-    later=dict(kind='dialogue',act=2,role='two',text='later_private')
-    save(a/'generation.json',dict(public_stream=[first,later],rejections=[dict(act=1,speaker='one',reason='rule')]))
-    save(a/'report.json',dict(status='FAILED',stop_reason='retry limit'))
-    msg=dict(phase='generation',prompt=json.dumps({'view':dict(act=1,speaker='one')}),
-             text=json.dumps({'role':'one','text':'now'}))
-    save(a/'model_calls.json',{'records':[msg,dict(phase='generation',prompt='{"statement":"s","message":"m"}',text='false')]})
-    v=Reviews(tmp_path);rid=v.list()[0]['id'];gs=v.catalog(rid)[1]
-    stream=select(gs,'stream')
+    p=project(tmp_path)
+    rows=[dict(seq=i,week=i+1,role='one',kind='dialogue',text=t) for i,t in enumerate(['now','later_private'])]
+    (p/'public_stream.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows))
+    save(p/'cases/c/verification.json',dict(status='FAILED',stop_reason='retry limit'))
+    v=Reviews(tmp_path);rid=v.list()[0]['id'];gs=v.catalog(rid)[1];stream=select(gs,'stream')
     detail=v.query(rid,stream,'0')
     assert not detail['history'] and 'later_private' not in str(detail)
-    assert detail['fields']['prompt']==msg['prompt']
     assert v.query(rid,stream,'1')['history'][0]['text']=='now'
-    assert v.query(rid,select(gs,'calls'))[1]['kind']=='校验调用'
-    assert v.query(rid,select(gs,'rejections'),'0')['fields']['reason']=='rule'
-    assert v.query(rid,select(gs,'report'),'0')['fields']['stop_reason']=='retry limit'
-    save(a/'model_calls.json',{'records':[msg,msg]})
+    msg=dict(phase='generation',prompt=json.dumps(dict(role='one',recent_turns=[])),text='now')
+    save(p/'generation_calls.json',{'records':[msg]})
+    assert v.query(rid,stream,'0')['fields']['prompt']==msg['prompt']
+    save(p/'generation_calls.json',{'records':[msg,msg]})
     assert 'prompt' not in v.query(rid,stream,'0')['fields']
+    save(p/'render_audit.json',dict(events=[dict(case='c',event_id='e',passed=False,attempts=[dict(error='rule')])]))
+    gs=v.catalog(rid)[1]
+    assert v.query(rid,select(gs,'render'),'0')['fields']['attempts'][0]['error']=='rule'
 
-
+    assert v.query(rid,select(gs,'report'),'0')['fields']['stop_reason']=='retry limit'
 
 
 def test_write_trace_records_disk_and_sync_outcome(tmp_path):
@@ -95,37 +89,33 @@ def test_write_trace_records_disk_and_sync_outcome(tmp_path):
 
 
 def test_exam_project_isolation_and_history_sources(tmp_path):
-    version=tmp_path/'d/artifacts/projects/v'; b=version/'batches/b'
-    save(b/'history.json',{'history':{'status':'ok'}})
-    stream=b/'public_stream.jsonl'
-    rows=[dict(event_id='e0',sequence=0,kind='dialogue',role='one',text='now'),
-          dict(event_id='e1',sequence=1,kind='dialogue',role='two',text='later')]
-    stream.write_text(''.join(json.dumps(r)+'\n' for r in rows))
-    save(b/'sources.json',[dict(event_id=r['event_id'],case_id='case'+str(i)) for i,r in enumerate(rows)])
-    save(b/'generation.json',dict(records=[dict(phase='generation',prompt=json.dumps(dict(speaker='one',public_history=[])),text='now')]))
-    save(version/'stage4_runs/exam/m/c/A_1/coding.json',dict(log=[dict(turn=1,raw_answer='{"tool":"list"}')]))
+    p=project(tmp_path)
+    rows=[dict(seq=i,week=1,role='one',kind='dialogue',text=t) for i,t in enumerate(['now','later'])]
+    (p/'public_stream.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in rows))
+    save(p/'sources.json',{str(i):dict(event_id='e'+str(i),case='case'+str(i)) for i in range(2)})
+    save(p/'stage5_runs/exam/system_x/c/A/1/result.json',dict(regime='system:x',attribution='grounding',qa_direct={'outcome':'pass'},coding_natural={'outcome':'model_wrong'}))
     v=Reviews(tmp_path)
     for run in v.list():
         gs=v.catalog(run['id'])[1]
         if run['kind']=='exam':
-            assert {g.stage for g in gs.values()}=={4}
-            assert v.query(run['id'],select(gs,'session'),'0')['tool']=='list'
+            assert {g.stage for g in gs.values()}=={5}
+            detail=v.query(run['id'],select(gs,'result'),'0')['fields']
+            assert detail['regime']=='system:x' and detail['attribution']=='grounding'
+            assert detail['conditions']['coding_natural']['outcome']=='model_wrong'
         else:
             key=select(gs,'stream')
             assert [r['case'] for r in v.query(run['id'],key)]==['case0','case1']
             assert 'later' not in str(v.query(run['id'],key,'0'))
-            assert v.query(run['id'],key,'0')['fields']['raw_answer']=='now'
 
 
 def test_batch_picker_distinguishes_qa_pass_from_newer_preflight(tmp_path):
-    batches = tmp_path/'project/artifacts/projects/version/batches'
-    save(batches/'001/stage1.json', {'a': {'status':'failed'}})
-    save(batches/'002/stage1.json', {'a': {'status':'ok','value':'reused'}, 'b': {'status':'ok'}})
-    save(batches/'003/preflight.json', {'a': {'status':'ok'}})
-    runs = Reviews(tmp_path).list()
-    assert runs[0]['preflight'] and 'stage1' not in runs[0]
-    assert next(r for r in runs if 'stage1' in r)['stage1'] == {'a':'ok','b':'ok'}
-    assert runs[-1]['stage1'] == {'a':'failed'}
+    p=project(tmp_path)
+    save(p/'cases/a/preflight.json',{'passed':True})
+    v=Reviews(tmp_path);rid=v.list()[0]['id']
+    assert 'stage2' not in v.list()[0]
+    assert {g.stage for g in v.catalog(rid)[1].values()}=={3}
+    save(p/'cases/a/stage2_qa.json',{'records':[{'outcome':'pass'}]})
+    assert {g.stage for g in v.catalog(rid)[1].values()}=={2,3}
 
 
 @pytest.mark.parametrize('damage',[None,'before','after','before_sha256','after_sha256'])
@@ -144,3 +134,36 @@ def test_captured_multi_file_multi_edit(tmp_path,damage):
         assert result['label']=='写入实采' and result['patch']==patch('x','one\n','last\n')
     middle=edit_evidence(rows[1],{'log':rows},tmp_path,tmp_path,Reviews(tmp_path).safe)
     assert middle['before']=='old\n' and middle['after']=='middle\n'
+
+
+def test_v2_nested_qa_item_and_condition_whitelist(tmp_path):
+    p=project(tmp_path)
+    qa={'case':'c','records':[dict(item=dict(regime='prior_probe',context='C1',repeat=2,expected={'x':1},secret='hidden'),prompt='raw',outcome='parse_error')]}
+    save(p/'cases/c/stage2_qa.json',qa)
+    from benchmark4.visualization.recordings import Recordings
+    recordings=Recordings(tmp_path);rid=recordings.list()[0]['id']
+    detail=recordings.call(rid,0)
+    assert detail['regime']=='prior_probe' and detail['expected']=={'x':1}
+    assert detail['repeat']==2 and 'secret' not in str(detail)
+    assert recordings.summary(rid)['case_id']=='c'
+    assert recordings.summary(rid)['cells'][0]['recorded']==1
+    v=Reviews(tmp_path);run=v.list()[0]['id'];g=select(v.catalog(run)[1],'qa')
+    assert v.query(run,g)[0]['regime']=='prior_probe'
+
+
+def test_missing_write_capture_never_reconstructs(tmp_path):
+    assert edit_evidence({}, {}, tmp_path, tmp_path, Reviews(tmp_path).safe)=={'label':'证据不足，无法核对本轮差异'}
+
+
+def test_v2_coding_raw_turns_are_available(tmp_path):
+    p=project(tmp_path)
+    row=dict(regime='oracle_rule',context='A',repeat=1,log=[dict(turn=1,raw_answer='{"tool":"list"}',tool_result={'content':'file.py'})])
+    save(p/'cases/c/stage3_report.json',dict(records=[row]))
+    save(p/'stage5_runs/exam/oracle_rule/c/A/1/result.json',dict(regime='oracle_rule',coding_natural=row))
+    v=Reviews(tmp_path)
+    for run in v.list():
+        gs=v.catalog(run['id'])[1]
+        g=select(gs,'coding_natural' if run['kind']=='exam' else 'coding_trials')
+        assert v.query(run['id'],g,'0')['turns'][0]['title']=='第 1 轮 · list'
+        detail=v.query(run['id'],g,'0','0')
+        assert detail['tool']=='list' and detail['fields']['tool_result']=={'content':'file.py'}

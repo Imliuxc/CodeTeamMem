@@ -12,17 +12,17 @@ from benchmark4.visualization.store import Store
 
 @pytest.fixture
 def saved(tmp_path):
-    root=tmp_path/'datasets';base=root/'pilot'/'cases'/'technical';folder=base/'qa_calibration_runs';folder.mkdir(parents=True)
+    root=tmp_path/'datasets';base=root/'pilot'/'artifacts'/'v'/'cases'/'technical';folder=base;folder.mkdir(parents=True)
     prompt='{"message": "exact saved prompt", "spacing":  1}'
     report={'case_id':'technical','stage':1,'provider_type':'FakeProvider','provider_model':'fake',
             'complete':True,'passed':True,'denominator_per_cell':3,'usage_tokens':100,
             'request_config':{'repeats':3,'api_key':'SECRET_CONFIG'},
-            'records':[{'anchor':'B1','context':'C','repeat':1,'prompt':prompt,'raw_answer':'RAW ANSWER\n',
+            'records':[{'regime':'single_role','context':'C','repeat':1,'prompt':prompt,'raw_answer':'RAW ANSWER\n',
                         'expected':{'ids':['x']},'parsed':{'ids':['y']},'outcome':'model_wrong','usage_tokens':100,
-                        'provider_secret':'NEVER_EXPOSE'}], 'scores':{'B1':{'C':0}}}
-    path=folder/'0001.json';path.write_text(json.dumps(report))
+                        'provider_secret':'NEVER_EXPOSE'}], 'scores':{'single_role':{'C':0}}}
+    path=folder/'stage2_qa.json';path.write_text(json.dumps(report))
     (base/'run_info.json').write_text(json.dumps({'model':'fake','api_key':'SECRET_INFO','started_at_utc':'2026-01-01T00:00:00Z'}))
-    (base/'factory_state.json').write_text(json.dumps({'stage':1,'status':'GATE','gate':True,'private':'SECRET_STATE'}))
+    (base.parents[1]/'state.json').write_text(json.dumps({'stage':1,'status':'GATE','gate':True,'private':'SECRET_STATE'}))
     return root,path,report
 
 
@@ -42,16 +42,16 @@ def test_summary_filters_and_secret_whitelist(saved):
     root,_,_=saved;catalog=Recordings(root);id=catalog.list()[0]['id'];summary=catalog.summary(id)
     assert summary['call_count']==1 and summary['outcomes']=={'model_wrong':1}
     assert summary['current_case_state']=={'stage':1,'status':'GATE','gate':True}
-    assert catalog.calls(id,anchor='B1',context='C',outcome='model_wrong')[0]['index']==0
-    assert catalog.calls(id,anchor='B0')==[]
+    assert catalog.calls(id,regime='single_role',context='C',outcome='model_wrong')[0]['index']==0
+    assert catalog.calls(id,regime='no_memory')==[]
     for value in (summary,catalog.calls(id),catalog.call(id,0)):
         assert 'SECRET' not in json.dumps(value) and 'NEVER_EXPOSE' not in json.dumps(value)
     assert 'prompt' not in catalog.calls(id)[0]
 
 
 def test_saved_scores_are_not_silently_rescored(saved):
-    root,path,report=saved;report['scores']['B1']['C']=1;path.write_text(json.dumps(report))
-    c=Recordings(root);s=c.summary(c.list()[0]['id']);cell=next(x for x in s['cells'] if x['anchor']=='B1' and x['context']=='C')
+    root,path,report=saved;report['scores']['single_role']['C']=1;path.write_text(json.dumps(report))
+    c=Recordings(root);s=c.summary(c.list()[0]['id']);cell=next(x for x in s['cells'] if x['regime']=='single_role' and x['context']=='C')
     assert cell['saved_score']==1 and cell['passed']==0 and cell['recorded']==1
     assert cell['declared_denominator']==3 and s['warnings']
 
@@ -67,7 +67,7 @@ def test_unreadable_deleted_and_unknown_files(saved):
 def test_symlinks_outside_datasets_are_not_exposed(saved,tmp_path):
     root,path,_=saved;outside=tmp_path/'outside.json';outside.write_text('{"secret":"private"}')
     (path.parent/'leak.json').symlink_to(outside)
-    (path.parent.parent/'run_info.json').unlink();(path.parent.parent/'run_info.json').symlink_to(outside)
+    (path.parent/'run_info.json').unlink();(path.parent/'run_info.json').symlink_to(outside)
     c=Recordings(root);assert len(c.list())==1
     assert c.summary(c.list()[0]['id'])['run_info']=={}
 
@@ -83,7 +83,7 @@ def test_recordings_http_is_readonly(saved,tmp_path):
         assert b'READ ONLY' in get('/records')
         assert json.loads(get('/api/recordings'))[0]['id']==id
         assert json.loads(get('/api/recordings/'+id))['call_count']==1
-        assert len(json.loads(get('/api/recordings/'+id+'/calls?anchor=B1&context=C')))==1
+        assert len(json.loads(get('/api/recordings/'+id+'/calls?regime=single_role&context=C')))==1
         assert json.loads(get('/api/recordings/'+id+'/calls/0'))['prompt']==report['records'][0]['prompt']
         for p in ['/api/recordings/unknown','/api/recordings/'+id+'/calls/-1','/api/recordings/'+id+'/calls/100']:
             with pytest.raises(HTTPError):get(p)

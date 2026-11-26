@@ -1,24 +1,24 @@
 'use strict';
 function qaResultLabel(run) {
   if (run.preflight) return ' · Docker 准入自检';
-  if (!run.stage1) return '';
-  const rows=Object.values(run.stage1);
-  return ' · 正式 QA '+rows.filter(s=>s==='ok').length+'/'+rows.length+' 题通过';
+  if (!run.stage2) return '';
+  const rows=Object.values(run.stage2);
+  return ' · Stage 2 QA 准入 '+rows.filter(s=>s==='ok').length+'/'+rows.length+' 题通过';
 }
 function showQaResult(runs,dataset) {
   const panel=document.getElementById('qa-result');
-  const latest=runs.find(r=>r.stage1 && (!dataset || r.dataset===dataset));
+  const latest=runs.find(r=>r.stage2 && (!dataset || r.dataset===dataset));
   if (!latest) { panel.hidden=true; delete panel.dataset.key; return; }
-  const key=JSON.stringify([latest.id,latest.stage1]);
+  const key=JSON.stringify([latest.id,latest.stage2]);
   if (panel.dataset.key===key) return;
   const link=document.createElement('a');
-  link.href='/review?'+new URLSearchParams({run:latest.id,stage:'1'});
+  link.href='/review?'+new URLSearchParams({run:latest.id,stage:'2'});
   link.textContent='查看本批次与 Prompt →';
   const title=document.createElement('strong');
   title.textContent='最近一期 · '+latest.dataset+qaResultLabel(latest);
   const items=document.createElement('div');
   items.className='qa-case-links';
-  for (const [name,status] of Object.entries(latest.stage1)) {
+  for (const [name,status] of Object.entries(latest.stage2)) {
     const caseLink=document.createElement('a');
     caseLink.textContent=name+' '+({ok:'通过',failed:'未通过'}[status]||status);
     caseLink.href=link.href+'&'+new URLSearchParams({case:name});

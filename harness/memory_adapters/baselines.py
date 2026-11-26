@@ -1,4 +1,4 @@
-"""Minimal controls; B2 privileged full history is an oracle, not a memory method."""
+"""Minimal V2 memory controls over the sanitized public stream."""
 from copy import deepcopy
 import re
 from .base import MemoryAdapter
@@ -8,10 +8,7 @@ def public_events(events):
     rows=[]
     for event in events:
         if not isinstance(event.get('text'),str):raise ValueError('public event text required')
-        rows.append(deepcopy({k:event[k] for k in ('sequence','seq','week','event_id','kind','role','act','text') if k in event}))
-    if rows and all(type(r.get('sequence')) is int for r in rows):
-        if len({r['sequence'] for r in rows})!=len(rows):raise ValueError('duplicate timeline sequence')
-        rows.sort(key=lambda r:r['sequence'])
+        rows.append(deepcopy({k:event[k] for k in ('seq','week','kind','role','text') if k in event}))
     if rows and all(type(r.get('seq')) is int for r in rows):
         if len({r['seq'] for r in rows}) != len(rows): raise ValueError('duplicate timeline seq')
         rows.sort(key=lambda r:r['seq'])
@@ -19,7 +16,7 @@ def public_events(events):
 
 
 def render_event(event):
-    return '['+' / '.join(str(event[k]) for k in ('sequence','seq','week','kind','role') if k in event)+']\n'+event['text']
+    return '['+' / '.join(str(event[k]) for k in ('seq','week','kind','role') if k in event)+']\n'+event['text']
 
 
 class LongContextConcatAdapter(MemoryAdapter):
@@ -82,7 +79,7 @@ class NaiveChunkRAGAdapter(MemoryAdapter):
         selected=sorted(sorted(ranked,key=lambda x:(-x[1],x[0]))[:k])
         ranking=[{'chunk_id':i,'score':v} for i,v in selected]
         rows=deepcopy([self.chunks[i] for i,_ in selected])
-        text = '\n\n'.join(f"[FRAGMENT chunk={c['id']} event={c.get('sequence')} kind={c.get('kind')} role={c.get('role')} chars={c['start']}:{c['end']}/{c['source_chars']}; may be incomplete, including JSON/code]\n"+c['text']+'\n[END FRAGMENT]' for c in rows)
+        text = '\n\n'.join(f"[FRAGMENT chunk={c['id']} event={c.get('seq')} kind={c.get('kind')} role={c.get('role')} chars={c['start']}:{c['end']}/{c['source_chars']}; may be incomplete, including JSON/code]\n"+c['text']+'\n[END FRAGMENT]' for c in rows)
         return {'text':text,'sources':rows,'ranking':ranking}
     def fork_frozen(self):
         return deepcopy(self)

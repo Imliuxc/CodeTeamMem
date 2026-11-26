@@ -138,3 +138,28 @@ def test_budget_stop_archives_incomplete_report(project, monkeypatch):
     report = json.loads((project.case_dir('clawback_01')/'stage3_report.json').read_text())
     assert not report['complete'] and not report['gate']['passed']
     assert report['stop']['outcome'] == 'budget_stop'
+
+
+@pytest.mark.parametrize('judge_env_error',[False,True])
+def test_measurement_memory_bridge_closes_workspace(project,tmp_path,judge_env_error):
+    from benchmark4.harness.v2_exam import coding_trial
+    coding.build_task(project,'clawback_01')
+    closed=[];prompts=[]
+    @contextlib.contextmanager
+    def boxes(*args):
+        with mock_workspace(*args) as box:
+            if judge_env_error:
+                def broken(*a,**kw):raise InfrastructureError('mock judge unavailable')
+                box.invoke=broken
+            try:yield box
+            finally:closed.append(True)
+    def provider(text,*,max_output):
+        prompts.append(text);return dict(text='{"tool":"finish","arguments":{}}',usage_tokens=4)
+    def invoke():
+        return coding_trial(project,'clawback_01','A','MEMORY_CONTEXT_UNIQUE','coding_natural',provider,Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),tmp_path/'coding',boxes)
+    if judge_env_error:
+        with pytest.raises(EnvError,match='mock judge unavailable'):invoke()
+    else:
+        result=invoke();assert result['outcome']=='model_wrong'
+        assert json.loads((tmp_path/'coding/candidate.json').read_text()).keys()=={'refunds/returns.py'}
+    assert closed==[True] and 'MEMORY_CONTEXT_UNIQUE' in prompts[0]

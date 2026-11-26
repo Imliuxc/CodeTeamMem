@@ -1,3 +1,5 @@
+> 当前（Batch 2b-3 / 2c）：项目仅支持 V2 五阶段，Stage 2–5 已接通；下文“最小编译器”“后续未实现”等是早期批次范围记录。现行操作和统计规则见根 README 与 [V2_NOTES](../V2_NOTES.md)。
+
 # V2 Stage 0 / Stage 1 最小编译器
 
 规格来源：[设计 §1.8、§3.4–3.5](../../DESIGN_V2.md)、[示例 §0–3、§8.3](../../DESIGN_V2_EXAMPLE.md)。只编译 clawback 类型，不调用模型、网络、Docker，不读 `.env`，不兼容旧 seed。入口：

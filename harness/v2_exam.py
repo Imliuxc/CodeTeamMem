@@ -90,13 +90,21 @@ def qa_trial(project,case,context,memory,provider,tokenizer,guard):
         question='逐笔给出应向用户收回的运费（分）',output_schema={'result':'string_int_map'})
     prompt=json.dumps(item,ensure_ascii=False,sort_keys=True)
     cfg=project.execution['stage1']
-    raw=guard.call(provider,prompt,tokenizer=tokenizer,max_output=cfg['max_output_tokens'],prompt_overhead=cfg['prompt_overhead_tokens'],truncate=False)
+    measured={}
+    def tracked(text, *, max_output):
+        result=provider(text,max_output=max_output); measured.update(result); return result
+    try:
+        raw=guard.call(tracked,prompt,tokenizer=tokenizer,max_output=cfg['max_output_tokens'],prompt_overhead=cfg['prompt_overhead_tokens'],truncate=False)
+    except (BudgetExceeded,EnvError) as exc:
+        exc.trial_evidence=dict(prompt=prompt,raw_answer=measured.get('text'),
+                                **{k:v for k,v in measured.items() if k != 'text'})
+        raise
     try:
         answer=qa.parse(raw,expected)
         outcome='pass' if answer==expected else 'model_wrong'
     except (ValueError,TypeError): answer={};outcome='parse_error'
     points={p:all(answer.get(r['id'])==r['expected'] for r in rows if p in r['points']) for p in sorted({p for r in rows for p in r['points']})}
-    return dict(outcome=outcome,per_point=points,prompt=prompt,raw_answer=raw,instance_denominator=len(rows))
+    return dict(outcome=outcome,per_point=points,prompt=prompt,raw_answer=raw,usage_tokens=measured['usage_tokens'],instance_denominator=len(rows))
 
 
 def coding_trial(project,case,context,memory,condition,provider,tokenizer,guard,output,sandbox_factory):
@@ -139,6 +147,7 @@ def summarize(project,records,systems):
     expected=plan(project,systems)
     keys=[(r['case'],r['context'],r['repeat'],r['regime']) for r in records]
     complete=(len(keys)==len(expected) and set(keys)==set(expected) and len(set(keys))==len(keys)
+              and all(type(r['repeat']) is int for r in records)
               and all(all(r.get(c,{}).get('outcome') in BUSINESS for c in CONDITIONS if not (r['regime']=='oracle_rule' and c=='coding_hinted')) for r in records))
     result=dict(complete=complete,eligible=complete,planned=len(expected),observed=len(records),weighting='macro_equal_case',systems={},references={},rq1_rank_agreement={'qa_vs_coding_kendall_tau':None},outcomes=dict(Counter(r.get(c,{}).get('outcome','not_run') for r in records for c in CONDITIONS if not (r['regime']=='oracle_rule' and c=='coding_hinted'))))
     if not complete: return result
@@ -183,8 +192,10 @@ def run(project,provider,tokenizer,guard,output,adapters=None,sandbox_factory=No
     if isinstance(sources,dict): sources=[dict(v,seq=int(k)) for k,v in sources.items()]
     for name,adapter in adapters.items(): name_id(name); adapter.ingest(deepcopy(public))
     records=[]
+    interrupted_cases=set()
     try:
         for case,context,repeat,regime in plan(project,adapters):
+            if case in interrupted_cases: continue
             data=project.compiled[case]; required=required_events(data,context)
             folder=output/regime.replace(':','_')/case/context/str(repeat)
             row=dict(case=case,context=context,repeat=repeat,regime=regime,retrieval_id=None,retrieval_support={},oracle_rule_coding_ok=None,attribution='excluded')
@@ -219,10 +230,16 @@ def run(project,provider,tokenizer,guard,output,adapters=None,sandbox_factory=No
                 outcome=oracle.get('coding_natural',{}).get('outcome')
                 row['oracle_rule_coding_ok']=(outcome=='pass') if outcome in BUSINESS else None
                 row['attribution']=attribute(row)
-                if any(row.get(c,{}).get('outcome') not in BUSINESS for c in CONDITIONS if not (regime=='oracle_rule' and c=='coding_hinted')): break
+                outcomes={row.get(c,{}).get('outcome') for c in CONDITIONS if not (regime=='oracle_rule' and c=='coding_hinted')}
+                if 'budget_stop' in outcomes: break
+                if any(outcome not in BUSINESS for outcome in outcomes):
+                    interrupted_cases.add(case)
             except (BudgetExceeded,EnvError,OSError) as exc:
                 row[phase]=dict(outcome='budget_stop' if isinstance(exc,BudgetExceeded) else 'env_error',error=str(exc),per_point={})
-                break
+                row[phase].update(getattr(exc,'trial_evidence',{}))
+                if isinstance(exc,BudgetExceeded): break
+                # Preserve the interrupted case evidence and continue independent cases.
+                interrupted_cases.add(case)
             finally: save(folder/'result.json',row)
     finally:
         summary=summarize(project,records,adapters)

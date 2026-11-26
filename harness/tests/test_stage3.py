@@ -25,8 +25,8 @@ def timeline(seed):
     seed['facts'][1]['text'] = '核对当前回执。'
     seed['acts'][1]['required_facts'] = ['receipt_premise']
     seed['data_schema'] = {'receipt_ref':'reference','acceptance_ack':'ack'}
-    seed['external_profiles']['T0_history']['default'] = deepcopy(T0)
-    seed['external_profiles']['C_changed']['default'] = {
+    seed['public_values'] = deepcopy(T0)
+    seed['future_values'] = {
         'protocol':{'name':'receipt_v2','timing':'on_request_registration'},'items':['REG03','REG04']}
     from benchmark4.harness.act_stream_builder import t0_vocabulary
     names,_ = t0_vocabulary(T0)
@@ -137,7 +137,7 @@ def test_t0_vocabulary_sources_exclude_future_profiles(timeline):
     assert {'E03','CH01','null','None','200'}<=names and literals==set()
     assert not {'receipt_v2','on_request_registration','REG03'} & (names|literals)
     # Changing future profiles cannot affect extraction from the T0 response.
-    seed['external_profiles']['C_changed']['default']['future_only_key']='FUTURE_ONLY'
+    seed['future_values']['future_only_key']='FUTURE_ONLY'
     assert t0_vocabulary(t0)==(names,literals) and 'future_only_key' not in names
     assert {'E03','CH01'}<=names  # quoted and plain data values share membership
 
@@ -203,7 +203,7 @@ def test_future_only_denied_even_if_accidentally_added_to_union(token,quoted,tim
     from benchmark4.harness.stream_vocabulary import future_only
     seed=deepcopy(timeline[0])
     text='核对 '+('`'+token+'`' if quoted else token)+'。'
-    with pytest.raises(ValueError,match=token):validate_turn(text,{token},denied=future_only(seed))
+    with pytest.raises(ValueError,match=token):validate_turn(text,{token},denied=future_only(seed['public_values'],seed['future_values']))
 
 
 @pytest.mark.parametrize('text,hit', [('使用 `fabricated_snake_case`。','fabricated_snake_case'),
@@ -231,20 +231,6 @@ def test_fact_identifier_vocabulary_remains_speaker_private(seed):
     assert 'SECRET_FUTURE' not in s.allowed_symbols()
 
 
-def test_project_event_integrity_hash_rejects(tmp_path, seed):
-    from types import SimpleNamespace
-    from benchmark4.harness.project import save, digest
-    from benchmark4.harness.project_history import generate
-    project = SimpleNamespace(out=tmp_path, version='fixture',
-        spec={'schedule':[{'case_id':'case','act_id':1}]}, seeds={'case':seed},
-        recipes={'case':{'acts':{'1':{}}}})
-    preparations={'case':{}}
-    cached=dict(input=digest(['fixture',{},[],[]]),public=[{'text':'original'}],sources=[])
-    cached['checksum']=digest([cached['public'],cached['sources']])
-    cached['public'][0]['text']='tampered'
-    save(tmp_path/'acts/0001.json',cached)
-    with pytest.raises(ValueError,match='checkpoint changed'):
-        generate(project,None,preparations)
 
 
 def test_events_before_act_and_no_private_metadata(timeline):
@@ -293,143 +279,8 @@ def test_same_vocabulary_used_by_session_and_verification(timeline):
     turns=iter(session.stream)
     for i,row in enumerate(rows):
         if row['kind']=='dialogue': rows[i]=next(turns)
-    proof=verify(rows,set(seed['data_schema']),[],dict.fromkeys(seed['roles'],0),1,seed['roles'],seed=seed)
+    proof=verify(rows,set(seed['data_schema']),[],dict.fromkeys(seed['roles'],0),1,seed['roles'],seed=seed,single_role_max=1/3,full_history_min=2/3)
     assert proof['passed'] and proof['symbol_alignment']==1
     rows[-1]['text']='核对 `receipt_v2`。'
     with pytest.raises(ValueError,match='receipt_v2'):
-        verify(rows,set(seed['data_schema']),[],dict.fromkeys(seed['roles'],0),1,seed['roles'],seed=seed)
-
-
-@pytest.fixture
-def verification_project(tmp_path,seed):
-    from types import SimpleNamespace
-    from benchmark4.harness.project import save
-    seed=deepcopy(seed)
-    seed.update(public_policy='fixture policy',data_schema={'id':'string'},qa={
-        'output_schema':{'result':'unique_string_list'},
-        'expected':{c:{'result':[c]} for c in 'ABC'},
-        'anchor_contexts':dict.fromkeys(('B0','B1','B2'),''),
-        'dialogues':{c:{'turn_1':'Question','turn_2':'Answer'} for c in 'ABC'}})
-    for ctx,key in zip('ABC',('A_static','B_irrelevant','C_changed')):
-        seed['external_profiles'][key]['default']={'ctx':ctx}
-    save(tmp_path/'repo_versions.json',{'fixture':'hash'})
-    return SimpleNamespace(out=tmp_path,seeds={'case':seed},
-        spec={'coding_spotcheck':{'case_id':'other'}},case_dir=lambda c:tmp_path/c)
-
-
-def verification_rows():
-    public=[dict(event_id='tool',kind='tool_log',role='gateway',text='public observation'),
-            dict(event_id='pm',kind='dialogue',role='pm_lead',text='约定已明确否决。'),
-            dict(event_id='dev',kind='dialogue',role='dev_backend',text='遵循最新约定。')]
-    return public,[dict(event_id=r['event_id'],case_id='case') for r in public]
-
-
-def verify_project(project,provider):
-    from benchmark4.harness.project_history import verify_case
-    public,sources=verification_rows()
-    calls=harness_calls(provider)
-    proof=verify_case(project,'case',public,sources,calls,None,None,None)
-    return proof,calls
-
-
-def project_verifier(*,bad_full_context=None,blind_pass=False):
-    def provider(prompt,*,max_output):
-        payload=json.loads(prompt)
-        roles={r['role'] for r in payload['team_record'] if r['kind']=='dialogue'}
-        ctx=payload['current_snapshot']['ctx']
-        full=len(roles)==2
-        good=(full and ctx!=bad_full_context) or (not full and blind_pass)
-        return {'text':json.dumps({'result':[ctx] if good else []}),'usage_tokens':1}
-    return provider
-
-
-def test_project_qa_chain_thresholds_and_no_spoiler(verification_project):
-    proof,calls=verify_project(verification_project,project_verifier())
-    assert proof['passed']
-    assert len(proof['records'])==len(proof['groups'])*3*3
-    for table in proof['groups'].values():
-        assert all(cell['passed'] and cell['denominator']==3 for cell in table.values())
-    for row,record in zip(calls.records,proof['records']):
-        payload=json.loads(row['prompt'])
-        assert not {'expected','gold','anchor','context'} & payload.keys()
-        roles={r['role'] for r in payload['team_record'] if r['kind']=='dialogue'}
-        assert len(roles)<=2
-        if record['group'].startswith('person/'):
-            person=record['group'].split('/',1)[1]
-            assert roles=={person}
-            assert len(payload['team_record'])==1
-            assert all(r['kind']=='dialogue' for r in payload['team_record'])
-    for group in ('person/pm_lead','person/dev_backend'):
-        assert all(r['outcome']=='model_wrong' for r in proof['records'] if r['group']==group)
-    assert calls.usage()['verification']['usage_tokens']==len(proof['records'])
-
-
-@pytest.mark.parametrize('kind',['blind','full'])
-def test_project_threshold_violation_fails(verification_project,kind):
-    proof,_=verify_project(verification_project,project_verifier(
-        bad_full_context='C' if kind=='full' else None,blind_pass=kind=='blind'))
-    assert not proof['passed']
-    group='full' if kind=='full' else 'others'
-    assert not proof['groups'][group]['C']['passed']
-
-
-@pytest.mark.parametrize('ctx',list('ABC'))
-def test_project_full_requires_every_context_correct(verification_project,ctx):
-    proof,_=verify_project(verification_project,project_verifier(bad_full_context=ctx))
-    assert not proof['passed'] and not proof['groups']['full'][ctx]['passed']
-    assert all(cell['passed'] for c,cell in proof['groups']['full'].items() if c!=ctx)
-
-
-def test_project_rejected_option_requires_explicit_denial():
-    from benchmark4.harness.project_history import expressed
-    seen=[]
-    def provider(prompt,*,max_output):
-        payload=json.loads(prompt);seen.append(payload)
-        assert payload['statement']=='明确否决旧提议'
-        return {'text':'true' if payload['message']=='不采用旧提议。' else 'false','usage_tokens':1}
-    calls=harness_calls(provider)
-    assert not expressed(calls,'明确否决旧提议','提议仍在讨论。')
-    assert expressed(calls,'明确否决旧提议','不采用旧提议。')
-    assert len(seen)==2
-
-
-def test_project_parse_error_denominator_and_env_abort(verification_project):
-    from benchmark4.harness.project_history import verify_case
-    proof,calls=verify_project(verification_project,lambda *a,**kw:{'text':'broken','usage_tokens':1})
-    assert not proof['passed']
-    assert all(row['outcome']=='parse_error' and row['raw_answer']=='broken' for row in proof['records'])
-    assert all(cell['denominator']==3 and cell['counts']=={'parse_error':3}
-               for table in proof['groups'].values() for cell in table.values())
-    count=[]
-    def env(*a,**kw):
-        count.append(1)
-        if len(count)==2: raise EnvError('offline')
-        return {'text':'broken','usage_tokens':1}
-    public,sources=verification_rows()
-    with pytest.raises(EnvError):
-        verify_case(verification_project,'case',public,sources,harness_calls(env),None,None,None)
-    saved=read(verification_project.case_dir('case')/'verification.json')
-    assert not saved['passed'] and len(saved['records'])==1 and len(count)==2
-    assert saved['records'][0]['raw_answer']=='broken'
-
-
-def test_project_generation_rejects_unexpressed_denial(tmp_path,seed):
-    from types import SimpleNamespace
-    from benchmark4.harness.project_history import generate
-    seed=deepcopy(seed)
-    seed['facts'][0]['text']='明确否决旧提议'
-    project=SimpleNamespace(out=tmp_path,version='fixture',seeds={'case':seed},
-        spec={'schedule':[{'case_id':'case','act_id':1}]},recipes={'case':{'acts':{'1':{
-            'actions':[dict(speaker='pm_lead',fact='f1',goal='明确否决旧提议')]}}}})
-    seen=[]
-    def provider(prompt,*,max_output):
-        payload=json.loads(prompt);seen.append(payload)
-        return dict(text='false' if 'statement' in payload else '提议仍在讨论。',usage_tokens=1)
-    with pytest.raises(ValueError,match='unresolved action'):
-        generate(project,harness_calls(provider),{'case':{}})
-    assert len(seen)==4
-    assert all(p['statement']=='明确否决旧提议' and p['message']=='提议仍在讨论。'
-               for p in seen if 'statement' in p)
-    assert 'retry' in seen[2]
-    assert not (tmp_path/'acts/0001.json').exists()
-    assert not (tmp_path/'public_stream.jsonl').exists()
+        verify(rows,set(seed['data_schema']),[],dict.fromkeys(seed['roles'],0),1,seed['roles'],seed=seed,single_role_max=1/3,full_history_min=2/3)

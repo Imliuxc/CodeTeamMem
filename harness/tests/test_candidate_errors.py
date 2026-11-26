@@ -47,24 +47,26 @@ def test_syntax_feedback_then_finish_is_model_wrong(session):
     assert 'SyntaxError' in json.dumps(result['log'][1]['tool_result'])
 
 
-def test_syntax_failure_keeps_all_pairs_and_case_continues(monkeypatch,tmp_path,seed):
-    import benchmark4.harness.project_exam as module
-    monkeypatch.setattr(module,'retrieval_query',lambda *args: 'query')
-    monkeypatch.setattr(module,'question',lambda *args: {'outcome':'pass'})
-    seed['acts']=[]
-    project=SimpleNamespace(seeds={'case':seed},config={'execution':{'trial_token_limit':100000},'stage1':config()['stage1']})
-    class Adapter:
-        def fork_frozen(self): return self
-        def retrieve_with_sources(self,query): return {'text':'','sources':[]}
+def test_syntax_failure_keeps_all_pairs_and_case_continues(monkeypatch,tmp_path):
+    from benchmark4.harness import v2_exam as module, v2_history
+    from benchmark4.harness.tests.test_v2_project import make_project
+    from benchmark4.harness.project import save
+    project=make_project(tmp_path/'project')
+    monkeypatch.setattr(v2_history,'validate_lock',lambda p: None)
+    save(project.out/'public_stream.jsonl',[],lines=True);save(project.out/'sources.json',[])
+    monkeypatch.setattr(module,'qa_trial',lambda *args: dict(outcome='pass',per_point={}))
     calls=[]
-    def coding(*args):
-        calls.append(args[2])
-        return {'outcome':'model_wrong','judge':syntax_result()}
-    result=module.exam_case(project,'case',Adapter(),[],[],None,Utf8BoundTokenizer(),
-        BudgetGuard(100000,enabled=True),tmp_path,1,coding=coding)
-    assert calls==['A','B','C']
-    assert result['complete'] and result['paired_denominator']==result['planned']==3
-    assert result['outcomes']['coding']=={'model_wrong':3}
+    def coding(p,case,context,memory,condition,*args):
+        calls.append((case,context,condition))
+        return dict(outcome='model_wrong',per_point={},judge=syntax_result())
+    monkeypatch.setattr(module,'coding_trial',coding)
+    result=module.run(project,SimpleNamespace(),Utf8BoundTokenizer(),BudgetGuard(1000000,enabled=True),tmp_path/'run',adapters={})
+    assert result['complete']
+    expected=len(list(module.plan(project,{})))
+    assert result['observed']==result['planned']==expected
+    assert len(calls)==expected*2-len(project.compiled['clawback_01']['contexts'])*project.config['qa']['repeats']
+    assert {c for _,c,_ in calls}==set(project.compiled['clawback_01']['contexts'])
+    assert result['outcomes']['model_wrong']==len(calls)
 
 
 def test_transport_errors_are_not_candidate_failures():
@@ -126,3 +128,31 @@ def test_continuously_ready_callbacks_cannot_extend_deadline(monkeypatch,tmp_pat
     with pytest.raises(CandidateError,match='runtime timeout'):
         invoke('mock','candidate','solve',(lambda: calls.append('called'),),{})
     assert calls==['called']
+
+
+def test_one_case_environment_failure_keeps_peer_evidence(monkeypatch,tmp_path):
+    from copy import deepcopy
+    from benchmark4.harness import v2_exam as module, v2_history
+    from benchmark4.harness.tests.test_v2_project import make_project
+    from benchmark4.harness.project import save
+    project=make_project(tmp_path/'project')
+    project.compiled['peer']=deepcopy(project.compiled['clawback_01'])
+    project.inputs['peer']=deepcopy(project.inputs['clawback_01'])
+    monkeypatch.setattr(v2_history,'validate_lock',lambda p:None)
+    save(project.out/'public_stream.jsonl',[],lines=True);save(project.out/'sources.json',[])
+    calls=[]
+    def qa(p,case,*args):
+        calls.append(case)
+        if case=='clawback_01':raise EnvError('mock case infrastructure')
+        return dict(outcome='pass',per_point={})
+    monkeypatch.setattr(module,'qa_trial',qa)
+    monkeypatch.setattr(module,'coding_trial',lambda *args:dict(outcome='pass',per_point={}))
+    output=tmp_path/'run'
+    result=module.run(project,SimpleNamespace(),Utf8BoundTokenizer(),BudgetGuard(1000000,enabled=True),output,adapters={})
+    records=json.loads((output/'records.json').read_text())
+    assert calls.count('clawback_01')==1
+    assert calls.count('peer')==sum(c=='peer' for c,_,_,_ in module.plan(project,{}))
+    assert not result['complete'] and result['systems']=={} and result['references']=={}
+    assert records[0]['qa_direct']['outcome']=='env_error'
+    assert all(r['coding_natural']['outcome']=='pass' for r in records if r['case']=='peer')
+    assert (output/'oracle_rule/clawback_01/A/0/result.json').is_file()

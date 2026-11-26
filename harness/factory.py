@@ -1,4 +1,4 @@
-"""Sequential four-stage controller; providers must be wired explicitly in Python."""
+"""Sequential five-stage controller; providers must be wired explicitly in Python."""
 from copy import deepcopy
 from .stage1_errors import EnvError, CalibrationFailed, EvidenceInsufficient
 from .budget_guard import BudgetExceeded
@@ -8,11 +8,18 @@ class CircuitOpen(RuntimeError): pass
 
 
 class Factory:
-    def __init__(self, state=None, *, on_event=None, case_id=None, stages=4):
-        if stages not in (4, 5): raise ValueError('expected four or five stages')
+    def __init__(self, state=None, *, on_event=None, case_id=None, stages=5, execution=None):
+        if stages != 5: raise ValueError('V2 requires five stages')
         self.stages = stages
-        self.validation_stages = (1, 2) if stages == 4 else (2, 3)
-        self.qa_stage = 1 if stages == 4 else 2
+        if execution is None:
+            from .run_qa_calibration import stage1_config
+            execution = stage1_config()
+        self.infrastructure_retries = {2: execution['stage1']['infrastructure_retries'],
+                                       3: execution['stage2']['infrastructure_retries']}
+        if any(type(n) is not int or n < 0 for n in self.infrastructure_retries.values()):
+            raise ValueError('nonnegative infrastructure retry limits required')
+        self.validation_stages = (2, 3)
+        self.qa_stage = 2
         self.on_event = on_event or (lambda event: None)
         self.state = deepcopy(state) if state else {'stage': 0, 'status': 'READY', 'failures': {}, 'gate': False}
         if case_id and self.state.get('case_id') not in (None, case_id):
@@ -25,7 +32,7 @@ class Factory:
         if mode not in {'auto', 'supervised'}: raise ValueError('unknown mode')
         if s['status'] in {'CIRCUIT_OPEN','NEEDS_HUMAN'}: raise CircuitOpen('Stop patching; propose simplifying this stage')
         if stage == self.qa_stage and s['status'] == 'EVIDENCE_INSUFFICIENT':
-            raise EvidenceInsufficient('Stage 1 is paused for evidence review')
+            raise EvidenceInsufficient('Stage 2 is paused for evidence review')
         if stage != s['stage'] + 1 or stage not in range(1,self.stages+1): raise ValueError('stages must run in order')
         if s['gate'] and not approve: raise ValueError('Gate requires explicit --approve')
         self.on_event({'kind': 'stage_started', 'stage': stage})
@@ -33,7 +40,7 @@ class Factory:
             result = runner(stage)
             if result is not True: raise ValueError('stage did not explicitly pass')
         except Exception as exc:
-            if self.stages == 5 and stage in (4, 5) and isinstance(exc, (EnvError, BudgetExceeded)):
+            if stage in (4, 5) and isinstance(exc, (EnvError, BudgetExceeded)):
                 s.update(status='NEEDS_HUMAN' if isinstance(exc, BudgetExceeded) else 'ENV_RETRY', error=str(exc))
                 self.on_event({'kind':'stage_paused', 'stage':stage, 'state':deepcopy(s)})
                 raise
@@ -45,9 +52,14 @@ class Factory:
                 counter = self._stage_counter(stage)
                 if isinstance(exc, EnvError):
                     counter['env_error'] += 1
-                    s['status'] = 'ENV_RETRY'
+                    exhausted = counter['env_error'] >= 1 + self.infrastructure_retries[stage]
+                    s['status'] = 'NEEDS_HUMAN' if exhausted else 'ENV_RETRY'
                     s['error'] = str(exc)
+                    if exhausted:
+                        s['proposal'] = f'Restore Stage {stage} infrastructure before a reviewed restart.'
                     self.on_event({'kind':'stage_failed', 'stage':stage, 'state':deepcopy(s)})
+                    if exhausted:
+                        raise CircuitOpen(s['proposal']) from exc
                     raise
                 if isinstance(exc, BudgetExceeded):
                     if stage == self.qa_stage: counter['budget_stop'] = counter.get('budget_stop', 0) + 1
@@ -71,44 +83,9 @@ class Factory:
         self.on_event({'kind': 'stage_completed', 'stage': stage, 'state': deepcopy(s)})
         return deepcopy(s)
 
-    def _stage1_counter(self):
-        return self._stage_counter(1)
-
     def _stage_counter(self, stage):
         return self.state.setdefault('attempts', {}).setdefault(self.case_id, {}).setdefault(str(stage),
             {'attempts':0, 'model_wrong':0, 'parse_error':0, 'env_error':0})
-
-    def run_stage2(self, runner, *, approve=False, mode='supervised', infrastructure_retries=2):
-        if self.case_id == 'unbound': raise ValueError('Stage 2 requires a bound case_id')
-        if infrastructure_retries != 2: raise ValueError('infrastructure retries are frozen at 2')
-        counter = self._stage_counter(2)
-        while True:
-            try:
-                return self.advance(2, runner, mode=mode, approve=approve)
-            except EnvError:
-                if counter['env_error'] >= 1 + infrastructure_retries:
-                    self.state.update(status='NEEDS_HUMAN',proposal='Restore Stage 2 infrastructure before a reviewed restart.')
-                    raise CircuitOpen(self.state['proposal']) from None
-            finally:
-                guard = getattr(runner, 'guard', None)
-                if guard is not None: self.state['stage2_budget_accounted_tokens'] = guard.spent
-
-    def run_stage1(self, runner, *, mode='supervised', infrastructure_retries=2):
-        if self.case_id == 'unbound': raise ValueError('Stage 1 requires a bound case_id')
-        if infrastructure_retries != 2: raise ValueError('infrastructure retries are frozen at 2')
-        counter = self._stage1_counter()
-        while True:
-            try:
-                return self.advance(1, runner, mode=mode)
-            except EnvError:
-                # At most 2 retries after the initial request; persists on resume.
-                if counter['env_error'] >= 1 + infrastructure_retries:
-                    self.state['status'] = 'NEEDS_HUMAN'
-                    self.state['proposal'] = 'Restore infrastructure before a reviewed restart.'
-                    raise CircuitOpen(self.state['proposal']) from None
-            finally:
-                guard = getattr(runner, 'guard', None)
-                if guard is not None: self.state['stage1_budget_accounted_tokens'] = guard.spent
 
 
 def main():

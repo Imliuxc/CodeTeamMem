@@ -51,7 +51,7 @@ def make_handler(controller, recordings=None, *, index=None):
                     if len(parts) == 3: return self.reply(200, index.recording(id))
                     if len(parts) == 4 and parts[3] == 'calls':
                         q = parse_qs(parsed.query)
-                        return self.reply(200,index.recording(id,'calls',{k:q.get(k,[None])[0] for k in ('anchor','context','outcome')}))
+                        return self.reply(200,index.recording(id,'calls',{k:q.get(k,[None])[0] for k in ('regime','context','outcome')}))
                     if len(parts) == 5 and parts[3] == 'calls':
                         return self.reply(200,index.recording(id,int(parts[4])))
                 if len(parts) in {3,4} and parts[:2] == ['api','runs']:

@@ -6,8 +6,8 @@ const el = (tag,text,cls) => {
   if(cls)node.className=cls;
   return node;
 };
-const names=['出题与 QA 校准','代码底座与 Coding 校准','团队沟通与人工锁定','Memory 评测'];
-const anchorNames={B0:'无记忆',B1:'部分记忆',B2:'完整记忆'};
+const names=['设计编译','QA 设计验证','Coding 可判性','历史生成与锁定','正式测量'];
+const regimeNames={no_memory:'无记忆',oracle_rule:'Oracle 规则',full_facts:'完整事实'};
 const verdict={pass:'正确',model_wrong:'答案不符',parse_error:'格式错误',env_error:'环境错误',budget_stop:'预算停止'};
 const fmt=v=>typeof v==='string'?v:JSON.stringify(v,null,2);
 const url=new URL(location.href);
@@ -185,7 +185,7 @@ async function refresh(){
       group=group||preferred;
       change({run:selected,stage,group:group?.id});
       $('summary').textContent=view.summary;
-      $('metadata').textContent=(run.kind==='legacy'?'单题产物归档':'项目批次产物')+' · '+run.dataset+' · '+(run.version?'版本 '+run.version.slice(0,12)+' · ':'')+run.batch;
+      $('metadata').textContent='V2 项目产物'+' · '+run.dataset+' · '+(run.version?'版本 '+run.version.slice(0,12)+' · ':'')+run.batch;
       $('stop').hidden=!view.reasons?.length;
       $('stop').textContent=view.reasons?.length?'记录的停止原因 · '+view.reasons.join(' / '):'';
       const counts=Object.values(view.counts||{});
@@ -194,7 +194,7 @@ async function refresh(){
         $('metadata').textContent+=' · QA 已判分 '+scored+' / 已保存 '+total+' 次';
       }
       $('stages').replaceChildren(...names.map((n,i)=>{
-        const b=item((i+1)+'  '+n,i+1===stage,()=>go({stage:i+1,group:null,round:null,turn:null,file:null,case:null,anchor:null,context:null,topic:null}),'stage');
+        const b=item((i+1)+'  '+n,i+1===stage,()=>go({stage:i+1,group:null,round:null,turn:null,file:null,case:null,regime:null,context:null,topic:null}),'stage');
         b.append(el('small',stages.includes(i+1)?'查看已有记录':'本次尚未产生'));return b;
       }));
       for(const id of ['cases','groups','filters','entries','activity','evidence'])$(id).replaceChildren();
@@ -206,13 +206,13 @@ async function refresh(){
           if(verdicts.size)caseBox.append(el('p',[...verdicts].map(([c,s])=>c+' '+s).join(' · '),'note'));
         }
         const visible=all.filter(g=>!param('case')||g.case===param('case')||!g.case);
-        picker($('groups'),'尝试 / 记录',visible.map(g=>[g.id,g.title+(g.status?' · '+g.status:'')]),group.id,id=>go({group:id,round:null,turn:null,file:null,anchor:null,context:null}));
+        picker($('groups'),'尝试 / 记录',visible.map(g=>[g.id,g.title+(g.status?' · '+g.status:'')]),group.id,id=>go({group:id,round:null,turn:null,file:null,regime:null,context:null}));
         const api=base+'/'+group.id,rows=await get(api);if(ticket!==sequence)return;
         let filtered=rows;
-        if(rows.some(r=>r.anchor)){
-          for(const [key,label] of [['anchor','记忆条件'],['context','环境']]){
+        if(rows.some(r=>r.regime)){
+          for(const [key,label] of [['regime','记忆条件'],['context','环境']]){
             const vals=[...new Set(rows.map(r=>r[key]).filter(Boolean))];
-            picker($('filters'),label,[['','全部'],...vals.map(v=>[v,anchorNames[v]||v])],param(key),v=>go({[key]:v,round:null,turn:null,file:null}));
+            picker($('filters'),label,[['','全部'],...vals.map(v=>[v,regimeNames[v]||v])],param(key),v=>go({[key]:v,round:null,turn:null,file:null}));
             if(param(key))filtered=filtered.filter(r=>r[key]===param(key));
           }
           $('filters').append(el('p','当前 '+filtered.length+' / 已保存 '+rows.length+' 条','note'));

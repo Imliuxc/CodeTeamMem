@@ -6,7 +6,6 @@ from benchmark4.harness.run_qa_calibration import stage1_config
 from benchmark4.harness.budget_guard import BudgetGuard,BudgetExceeded
 from benchmark4.harness.stage1_provider import Utf8BoundTokenizer
 from benchmark4.harness.memory_adapters.baselines import NaiveChunkRAGAdapter
-from benchmark4.harness.memory_scoring import whitebox_score
 
 
 def execute(session,actions):
@@ -57,15 +56,13 @@ def test_feedback_and_finish_confirmation_reach_native_history(session):
 
 
 def test_retrieved_support_distinct_from_store_and_fragments_labeled():
- a=NaiveChunkRAGAdapter(chunk_chars=600,top_k=1)
- a.ingest([{'sequence':0,'kind':'dialogue','text':'rule rule rule'},{'sequence':1,'kind':'dialogue','text':'premise boundary reject bad'}])
- text=a.retrieve('rule');assert 'FRAGMENT' in text and 'chars=' in text and 'may be incomplete' in text
- rubric={k:[{'id':k,'pattern':v}] for k,v in [('rule','rule'),('key_premise','premise'),('scope_boundary','boundary')]}
- rubric['dead_end']=[{'id':'bad','denied_pattern':'reject bad','active_pattern':'use bad'}]
- gold={k:k for k in rubric}
- stored=whitebox_score(a.dump_memories(),gold,rubric);retrieved=whitebox_score(a.retrieved_memories,gold,rubric)
- assert stored['key_premise_completeness']==1 and retrieved['key_premise_completeness']==0
- assert retrieved['dead_end_assessed_coverage']==0 and retrieved['evidence']['dead_end'][0]['status']=='unknown'
+ from benchmark4.harness.v2_exam import source_ids
+ public=[dict(seq=1,week=1,role='pm',kind='chat',text='退款规则'*100)]
+ a=NaiveChunkRAGAdapter(chunk_chars=50,overlap=8,top_k=1);a.ingest(public)
+ retrieved=a.retrieve_with_sources('退款规则')
+ assert len(a.dump_memories())>len(retrieved['sources'])
+ assert source_ids(retrieved,public)==([1],set())
+ assert all('start' in r and 'end' in r for r in retrieved['sources'])
 
 
 def test_no_edit_warn15_stop25_with_distinct_reads(session):

@@ -43,9 +43,9 @@ def test_build_and_verify(seed):
     rows = build(seed, [], mock, [{'kind':'tool_log','after_turn':1,'text':'real fixture tool output'}])
     assert 'SECRET_FUTURE' not in json.dumps(calls[0])
     assert [r['kind'] for r in rows] == ['dialogue','tool_log','dialogue']
-    assert verify(rows, [], [], {'pm_lead':0,'dev_backend':0}, 1, seed['roles'])['passed']
-    with pytest.raises(ValueError): verify(rows, [], [], {'pm_lead':1,'dev_backend':0}, 1, seed['roles'])
-    with pytest.raises(ValueError): verify(rows, [], [], {'pm_lead':0}, 1, seed['roles'])
+    assert verify(rows, [], [], {'pm_lead':0,'dev_backend':0}, 1, seed['roles'],single_role_max=1/3,full_history_min=2/3)['passed']
+    with pytest.raises(ValueError): verify(rows, [], [], {'pm_lead':1,'dev_backend':0}, 1, seed['roles'],single_role_max=1/3,full_history_min=2/3)
+    with pytest.raises(ValueError): verify(rows, [], [], {'pm_lead':0}, 1, seed['roles'],single_role_max=1/3,full_history_min=2/3)
 
 
 def test_locked_reference(seed):

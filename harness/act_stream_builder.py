@@ -12,7 +12,7 @@ class ActExhausted(ValueError): pass
 
 
 def t0_vocabulary(payload):
-    """Compatibility return shape; all JSON keys and scalars share one set."""
+    """All public JSON keys and scalars share one vocabulary."""
     return scalar_tokens(payload), set()
 
 
@@ -78,7 +78,7 @@ class ActStreamSession:
                  max_regenerations=2, fact_check=None):
         self.seed, self.base_symbols = deepcopy(seed), set(symbols)
         self.symbols, self.literals = set(symbols), set()
-        self.denied = future_only(seed)
+        self.denied = future_only(seed.get('public_values', {}), seed.get('future_values', {}))
         self.ledger = FactLedger(seed['facts'])
         self.machine = ActStateMachine(seed['acts'])
         self.stream, self.public_stream, self.rejections = [], [], []
@@ -199,7 +199,7 @@ class ActStreamSession:
 
 
 def interleave(stream, events=()):
-    """Legacy artifact formatting only; generation uses ActStreamSession.events."""
+    """Interleave validated public evidence events in chronological order."""
     for event in events:
         if event['kind'] not in {'tool_log','git_diff','pytest','pr_review'} or not 0 <= event['after_turn'] <= len(stream): raise ValueError('invalid timeline event')
     merged=[]
@@ -223,7 +223,7 @@ def build(seed, symbols, generate, events=(), *, on_event=None, max_regeneration
     return rows
 
 
-def verify(stream, symbols, banned, role_scores, full_score, expected_roles, *, seed=None):
+def verify(stream, symbols, banned, role_scores, full_score, expected_roles, *, single_role_max, full_history_min, seed=None):
     if len(expected_roles)<2 or 'pm_lead' not in expected_roles or set(role_scores)!=set(expected_roles): raise ValueError('blind-test role coverage required')
     dialogue=[r for r in stream if r['kind']=='dialogue']
     if not dialogue:raise ValueError('empty stream')
@@ -235,9 +235,9 @@ def verify(stream, symbols, banned, role_scores, full_score, expected_roles, *, 
         else:
             own=ledger.view(row['act'],row['role']) if ledger else []
             validate_turn(row['text'],active|identifiers([f['text'] for f in own]),banned,literals,
-                          future_only(seed) if seed else ())
+                          future_only(seed.get('public_values', {}), seed.get('future_values', {})) if seed else ())
             active.update(identifiers([f['text'] for f in own if f['id'] in row.get('fact_ids',[])]))
     if {r['role'] for r in dialogue}!=set(expected_roles):raise ValueError('missing participating role')
-    if any(score(v)>1/3 for v in role_scores.values()) or score(full_score)<2/3:raise ValueError('single-role/full-stream information test failed')
+    if any(score(v)>score(single_role_max) for v in role_scores.values()) or score(full_score)<score(full_history_min):raise ValueError('single-role/full-stream information test failed')
     return {'symbol_alignment':1.0,'symbol_scope':'explicit backticks, known identifiers, snake_case and call syntax',
             'role_scores':role_scores,'full_score':full_score,'passed':True}

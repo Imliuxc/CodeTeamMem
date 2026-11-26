@@ -12,10 +12,11 @@ from benchmark4.visualization.scan_index import ScanIndex, scan_interval
 @pytest.fixture
 def fixture(tmp_path):
     root=tmp_path/'dataset'
-    folder=root/'demo/cases/c/qa_calibration_runs'
+    folder=root/'demo/artifacts/v/cases/c'
     folder.mkdir(parents=True)
-    qa=folder/'01.json'
+    qa=folder/'stage2_qa.json'
     qa.write_text(json.dumps({'records':[{'prompt':'original','outcome':'pass'}]}))
+    (root/'demo/artifacts/v/stage1_compile').mkdir(parents=True)
     index=ScanIndex(tmp_path,root)
     index.scan()
     assert index.error is None
@@ -108,13 +109,13 @@ def test_partial_json_last_good_restart_and_catch_up(fixture,tmp_path):
 
 def test_jsonl_tail_partial_append_and_replacement(fixture,monkeypatch,tmp_path):
     index,run,qa=fixture
-    stream=qa.parents[1]/'stage3_runs/0001/raw_stream.jsonl'
-    stream.parent.mkdir(parents=True)
+    stream=qa.parents[2]/'public_stream.jsonl'
+    stream.parent.mkdir(parents=True,exist_ok=True)
     def line(text):
         return json.dumps(dict(kind='dialogue',role='r',text=text)).encode()+b'\n'
     stream.write_bytes(line('a')+line('b')[:-2])
     index.scan()
-    gid=next(g['id'] for g in index.document('overview/'+run)['groups'] if g['stage']==3)
+    gid=next(g['id'] for g in index.document('overview/'+run)['groups'] if g['stage']==4)
     def count(): return len(index.query(run,gid))
     assert count()==1
     with stream.open('ab') as f: f.write(line('b')[-2:]+line('c'))

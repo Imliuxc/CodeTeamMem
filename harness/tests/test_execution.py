@@ -1,7 +1,6 @@
 import pytest
 from benchmark4.docker.external_world_service.app import World
 from benchmark4.harness.budget_guard import BudgetGuard, BudgetExceeded, ProgressGuard, pages
-from benchmark4.harness.run_qa_calibration import check, evaluate
 from benchmark4.harness.run_coding_calibration import self_check, DockerRunner
 
 
@@ -54,14 +53,6 @@ def test_pages_progress():
     with pytest.raises(BudgetExceeded): guard.observe(diff='41', passed_tests=[])
 
 
-def test_calibration(seed):
-    result = evaluate(['q'], lambda q, ctx, snapshot: ctx, lambda q, ans: ans,
-                      World(seed['external_profiles']), {}, {'B0':0,'B1':0.5,'B2':1})
-    assert result['passed'] and result['denominator_per_cell'] == 1
-    scores = result['scores']; scores['B1']['C'] = 1
-    assert not check(scores)
-    del scores['B0']['A']
-    with pytest.raises(ValueError): check(scores)
 
 
 def test_selfcheck():

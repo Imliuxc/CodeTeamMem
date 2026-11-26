@@ -1,11 +1,8 @@
-"""Docker execution seam; no daemon or model is contacted on import."""
+"""Coding tool execution; no daemon or model is contacted on import."""
 import subprocess
-from .limits import INPUT_CAP,STALL_LIMIT,EXPLORATION_LIMIT,TRIAL_TOKEN_LIMIT,NO_EDIT_WARN,NO_EDIT_STOP
 from pathlib import Path
+from .limits import INPUT_CAP,STALL_LIMIT,EXPLORATION_LIMIT,TRIAL_TOKEN_LIMIT,NO_EDIT_WARN,NO_EDIT_STOP
 from .budget_guard import ProgressGuard, pages, BudgetExceeded
-from .run_qa_calibration import check, score, ANCHORS, CONTEXTS
-from .common import read
-
 
 class DockerRunner:
     def __init__(self, image, network='none'):
@@ -29,22 +26,6 @@ def self_check(runner, positive_repo, negative_repo):
     if good['returncode'] != 0 or bad['returncode'] != 1:
         raise ValueError('positive/negative self-check failed')
     return {'positive': good, 'negative': bad}
-
-
-def evaluate(run_task):
-    scores = {a: {c: score(run_task(a, c, ProgressGuard())) for c in CONTEXTS} for a in ANCHORS}
-    return {'scores': scores, 'passed': check(scores)}
-
-
-def check_evidence(evidence):
-    if evidence['positive']['returncode'] != 0 or evidence['negative']['returncode'] != 1:
-        raise ValueError('self-check evidence failed')
-    frames = evidence['keyframes']
-    if [f['name'] for f in frames] != ['T0','T1']:
-        raise ValueError('T0 -> T1 required')
-    for frame in frames:
-        if not all(frame.get(k) for k in ('tool_log','git_diff','pytest')):
-            raise ValueError('missing keyframe evidence')
 
 
 class ToolPager:
@@ -198,8 +179,18 @@ def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor,
         measured = {}
         def tracked(text, *, max_output):
             result = provider(text,max_output=max_output); measured.update(result); return result
-        raw = guard.call(tracked,prompt,tokenizer=tokenizer,max_output=cfg['max_output_tokens'],
-                         prompt_overhead=cfg['prompt_overhead_tokens'],truncate=False)
+        try:
+            raw = guard.call(tracked,prompt,tokenizer=tokenizer,max_output=cfg['max_output_tokens'],
+                             prompt_overhead=cfg['prompt_overhead_tokens'],truncate=False)
+        except Exception as exc:
+            from .stage1_errors import EnvError
+            if isinstance(exc, (BudgetExceeded, EnvError)):
+                row = dict(turn=turn,prompt=prompt,raw_answer=measured.get('text'),
+                           **{k:v for k,v in measured.items() if k != 'text'})
+                log.append(row)
+                exc.trial_evidence = dict(log=log,turns=turn,
+                    **{k:v for k,v in row.items() if k not in ('turn',)})
+            raise
         row = {'turn':turn,'prompt':prompt,'raw_answer':raw,'usage_tokens':measured['usage_tokens']}
         for key in ('input_tokens','output_tokens','cached_input_tokens','provider_usage','response_id','response_status','tool_call_id','provider_output','protocol_error'):
             if key in measured: row[key]=measured[key]
@@ -290,87 +281,3 @@ def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor,
             row['stop_reason']=str(exc)
             return {'outcome':'model_wrong','turns':turn,'log':log,'reason':str(exc)}
     return {'outcome':'model_wrong','turns':cfg['max_turns'],'log':log,'reason':'turn limit'}
-
-
-def calibrate_coding(seed, task, provider, tokenizer, guard, config, sandbox_factory, *, output=None):
-    """Fresh sandbox per cell/repeat. Must be explicitly invoked after approval."""
-    from .common import write
-    from .budget_guard import BudgetExceeded
-    from .stage1_errors import EnvError
-    from .run_qa_calibration import check_stage1
-    if not guard.enabled: raise RuntimeError('Coding model calls disabled')
-    cfg = config['stage2']
-    if cfg['repeats'] != 3: raise ValueError('Coding denominator is frozen at 3')
-    records, scores = [], {a:{} for a in ANCHORS}
-    report = {'case_id':seed['id'],'stage':2,'complete':False,'passed':False,'scores':scores,
-              'records':records,'denominator_per_cell':3,'model':getattr(provider,'model',None)}
-    try:
-        for a in ANCHORS:
-            for c in CONTEXTS:
-                cell = []
-                for repeat in range(3):
-                    try:
-                        with sandbox_factory(c) as sandbox:
-                            trace = (Path(output).parent/(Path(output).stem+'_writes')/
-                                     f'{a}_{c}_{repeat+1}.jsonl') if output else None
-                            result = coding_session(seed,task,sandbox,provider,tokenizer,guard,cfg,a,c,
-                                                    write_trace=trace)
-                    except (EnvError,BudgetExceeded) as exc:
-                        category = 'budget_stop' if isinstance(exc,BudgetExceeded) else 'env_error'
-                        records.append({'anchor':a,'context':c,'repeat':repeat+1,'outcome':category,'error':str(exc)})
-                        raise
-                    records.append(dict(result,anchor=a,context=c,repeat=repeat+1))
-                    cell.append(int(result['outcome']=='pass'))
-                    if output: write(output,dict(report,budget_accounted_tokens=guard.spent))
-                scores[a][c] = sum(cell)/3
-        report.update(complete=True,passed=check_stage1(scores))
-        return report
-    finally:
-        report['budget_accounted_tokens'] = guard.spent
-        report['outcomes'] = {k:sum(r['outcome']==k for r in records) for k in ('pass','model_wrong','parse_error','env_error')}
-        if any(r['outcome']=='budget_stop' for r in records):
-            report['outcomes']['budget_stop'] = sum(r['outcome']=='budget_stop' for r in records)
-        if output: write(output,report)
-
-
-class CodingRunner:
-    def __init__(self,dataset,seed,guard,*,config,provider=None,tokenizer=None):
-        self.dataset,self.seed,self.guard=Path(dataset).resolve(),seed,guard
-        self.config,self.provider,self.tokenizer=config,provider,tokenizer
-
-    def __call__(self,stage):
-        import contextlib,hashlib,shutil,tempfile
-        from .coding_sandbox import Sandbox
-        from .stage1_errors import CalibrationFailed
-        from .stage1_provider import OpenAIChatProvider,Utf8BoundTokenizer
-        if stage!=2 or not self.guard.enabled: raise RuntimeError('Coding requires explicit Stage 2 model opt-in')
-        base=self.dataset/'cases'/self.seed['id']
-        prep=read(base/'stage2_preparation.json')
-        if not prep['passed']: raise ValueError('preparation has not passed')
-        repo=self.dataset/'repo_base'
-        for name,digest in prep['snapshots'].items():
-            if hashlib.sha256((repo/name).read_bytes()).hexdigest()!=digest: raise ValueError('frozen repository changed; redo affected checks')
-        task=read(base/'coding_task.json');cfg=self.config['stage2']
-        if self.provider is None:
-            self.provider=OpenAIChatProvider.from_env(enabled=True,temperature=cfg['temperature'])
-        @contextlib.contextmanager
-        def fresh(context):
-            with tempfile.TemporaryDirectory(prefix='ctm-coding-') as tmp:
-                candidate=Path(tmp)/'workspace';shutil.copytree(repo,candidate)
-                with Sandbox(candidate,self.dataset/'artifacts'/self.seed['id']/'world_profile.yaml',
-                    {'A':'A_static','B':'B_irrelevant','C':'C_changed'}[context],
-                    workspace_image=cfg['workspace_image'],service_image=cfg['service_image'],
-                    network_subnet=cfg.get('network_subnet')) as sandbox:
-                    yield sandbox
-        history=base/'coding_calibration_runs';history.mkdir(exist_ok=True)
-        path=history/f'{len(list(history.glob("*.json")))+1:04d}.json'
-        try:
-            report=calibrate_coding(self.seed,task,self.provider,self.tokenizer or Utf8BoundTokenizer(),
-                self.guard,self.config,fresh,output=path)
-        finally:
-            if path.exists():
-                from .common import write
-                write(base/'coding_calibration.json',read(path))
-        if not report['passed']:
-            raise CalibrationFailed('Coding anchors failed','parse_error' if report['outcomes']['parse_error'] else 'model_wrong')
-        return True

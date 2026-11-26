@@ -11,8 +11,7 @@ import yaml
 from benchmark4.visualization.store import Store
 from benchmark4.visualization.control import Controller, Conflict
 from benchmark4.visualization.server import make_handler
-from benchmark4.visualization.demo import fixture, generate
-from benchmark4.harness.act_stream_builder import ActStreamSession, build
+from benchmark4.visualization.demo import fixture
 from benchmark4.harness.factory import Factory
 from benchmark4.harness.common import write
 
@@ -31,12 +30,12 @@ def case(c,run): return c.store.view(run)['cases'][0]
 
 
 def to_stream(c,run):
-    for _ in range(2):
+    for _ in range(3):
         command(c,run,'step');command(c,run,'approve')
 
 
 def finish(c,run):
-    while case(c,run)['completed_stage'] < 4:
+    while case(c,run)['completed_stage'] < 5:
         if case(c,run)['gate']: command(c,run,'approve')
         command(c,run,'step')
 
@@ -45,7 +44,7 @@ def finish(c,run):
 
 
 
-@pytest.mark.parametrize('stage',range(1,5))
+@pytest.mark.parametrize('stage',range(1,6))
 def test_two_failures_cannot_be_reset(controller,stage):
     c=controller;run=c.command('create',demo_mode=True,fail_stage=stage)['id']
     while case(c,run)['completed_stage']<stage-1:
@@ -66,7 +65,7 @@ def test_round_recovery_without_regeneration(controller):
     c=Controller(Store(c.store.root));c.store.recover()
     assert case(c,run)['status']=='WAITING_STEP'
     command(c,run,'step')
-    assert len(case(c,run)['dialogue'])==2 and case(c,run)['progress']['act']==2
+    assert len(case(c,run)['dialogue'])==2 and case(c,run)['progress']['week']==1
 
 
 def test_interrupt_requires_retry_and_restarts_stage(controller):
@@ -110,21 +109,15 @@ def test_events_pagination_and_private_config(controller):
     assert len(a)==100 and len(b)==6
     assert len({e['seq'] for e in a+b})==106
     assert '_factory' not in json.dumps(c.store.view(run))
-    assert 'seeds' not in json.dumps(c.store.runs())
+    assert 'fixtures' not in json.dumps(c.store.runs())
 
 
 def test_harness_hooks_and_session():
     events=[];f=Factory(on_event=events.append);f.advance(1,lambda _:True)
     assert [e['kind'] for e in events]==['stage_started','stage_completed']
-    seed=fixture();session=ActStreamSession(seed,[],on_event=events.append)
-    seen=[]
-    def generator(view):seen.append(view);return generate(view)
-    session.step(generator)
-    assert len(session.stream)==1 and len(seen[0]['facts'])==1
-    assert session.progress()['facts_met'] and not session.progress()['exit_met']
-    restored=ActStreamSession(seed,[],snapshot=session.snapshot());restored.step(generator)
-    assert restored.progress()['act']==2
-    assert events[-1]['kind']=='turn_completed'
+    seed=fixture()
+    assert seed['format']=='v2' and len(seed['skeleton'])==4
+    assert [r['seq'] for r in seed['skeleton']]==list(range(4))
 
 
 def test_http_loopback_readonly_control_boundary(controller):
@@ -162,20 +155,25 @@ def test_gates_single_round_and_completion(controller):
     command(c,run,'approve')
     assert case(c,run)['completed_stage']==1 and case(c,run)['status']=='READY'
     command(c,run,'step');command(c,run,'approve')
+    command(c,run,'step');command(c,run,'approve')
     command(c,run,'step')
     state=case(c,run)
     assert state['status']=='WAITING_STEP' and state['progress']['total_turns']==1
-    assert len(state['dialogue'])==1 and state['completed_stage']==2
+    assert len(state['dialogue'])==1 and state['completed_stage']==3
     assert '第二幕' not in json.dumps(c.store.view(run),ensure_ascii=False)
     assert '第二幕' not in json.dumps(c.store.events(run),ensure_ascii=False)
     command(c,run,'step')
-    assert case(c,run)['progress']['act']==2 and len(case(c,run)['dialogue'])==2
+    assert case(c,run)['progress']['week']==1 and len(case(c,run)['dialogue'])==2
     command(c,run,'step')
     assert len(case(c,run)['dialogue'])==3
     command(c,run,'step')
-    assert case(c,run)['status']=='LOCKED' and case(c,run)['gate']
-    command(c,run,'approve'); command(c,run,'step')
-    assert case(c,run)['status']=='COMPLETE' and not case(c,run)['gate']
+    assert case(c,run)['status']=='GATE' and case(c,run)['gate']
+    command(c,run,'approve')
+    assert case(c,run)['status']=='LOCKED' and case(c,run)['completed_stage']==4
+    command(c,run,'step')
+    assert case(c,run)['status']=='GATE' and case(c,run)['gate']
+    command(c,run,'approve')
+    assert not case(c,run)['gate'] and case(c,run)['status']=='COMPLETE'
     assert all(r['source']=='mock' for r in case(c,run)['results'].values())
     with pytest.raises(Conflict): command(c,run,'step')
 
@@ -192,7 +190,7 @@ def test_demo_inflight_stage_is_queryable(controller,monkeypatch):
     try:
         assert entered.wait(3)
         assert case(c,run)['status']=='RUNNING'
-        assert case(c,run)['active_stage']==3 and case(c,run)['completed_stage']==2
+        assert case(c,run)['active_stage']==4 and case(c,run)['completed_stage']==3
         with pytest.raises(Conflict):command(c,run,'step')
     finally:release.set();thread.join(3)
     assert not thread.is_alive() and case(c,run)['status']=='WAITING_STEP'
@@ -200,12 +198,12 @@ def test_demo_inflight_stage_is_queryable(controller,monkeypatch):
 
 def test_store_multi_case_requires_selection(controller):
     from benchmark4.visualization.control import initial
-    seeds=[fixture(),dict(fixture(),id='second')]
-    run=controller.store.create('mock',dict(demo=True,fail_stage=None,seeds=seeds),
-                                {s['id']:initial() for s in seeds})
+    fixtures=[fixture(),dict(fixture(),id='second')]
+    run=controller.store.create('mock',dict(demo=True,fail_stage=None,fixtures=fixtures),
+                                {s['id']:initial() for s in fixtures})
     with pytest.raises(ValueError,match='explicit'):
         controller.command('step',run=run,expected_revision=0)
-    command(controller,run,'step',case=seeds[0]['id'])
+    command(controller,run,'step',case=fixtures[0]['id'])
     assert controller.store.state(run,'second')['completed_stage']==0
 
 
@@ -216,6 +214,6 @@ def test_demo_missing_verification_fails_without_zero_result(controller,monkeypa
     monkeypatch.setattr(demo,'verification',missing)
     for _ in range(4):command(c,run,'step')
     state=case(c,run)
-    assert state['status']=='FAILED' and state['completed_stage']==2
-    assert set(state['results'])=={'1','2'} and '3' not in state['results']
+    assert state['status']=='FAILED' and state['completed_stage']==3
+    assert set(state['results'])=={'1','2','3'} and '4' not in state['results']
     assert 'missing verification evidence' in state['error']

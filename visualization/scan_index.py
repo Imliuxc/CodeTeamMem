@@ -229,11 +229,11 @@ class ScanIndex:
     def _scan_recordings(self,c,changed,pending):
         d=self.discovery
         old_records={r[0] for r in c.execute('SELECT id FROM recordings')}
-        paths=d.cached('recording_paths',lambda:sorted(d.glob(d.root,'**/qa_calibration_runs/*.json')))
+        paths=d.cached('recording_paths',lambda:sorted(d.glob(d.root,'*/artifacts/*/cases/*/stage2_qa.json')))
         listed=[]
         for p in reversed(paths):
             rid=uid(p.relative_to(d.root));old_records.discard(rid)
-            sig=dump([d.version(x) for x in (p,p.parents[1]/'run_info.json',p.parents[1]/'factory_state.json')])
+            sig=dump([d.version(x) for x in (p,p.parent/'run_info.json',p.parents[2]/'state.json')])
             old=c.execute('SELECT sig,summary FROM recordings WHERE id=?',(rid,)).fetchone()
             if not old or old[0]!=sig:
                 try:

@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import pytest
 from benchmark4.harness.run_coding_calibration import (ToolPager, semantic_state,coding_prompt,
-    coding_session,calibrate_coding,CodingRunner)
+    coding_session)
 from benchmark4.harness.run_qa_calibration import stage1_config
 from benchmark4.harness.budget_guard import BudgetGuard,BudgetExceeded
 from benchmark4.harness.stage1_provider import Utf8BoundTokenizer
@@ -233,11 +233,6 @@ def test_action_docs_are_anchor_neutral_and_placeholder_only(session):
     assert headers[0]==headers[1]==headers[2]
 
 
-def test_env_error_not_imputed_as_zero(session):
-    seed,task,sandbox=session
-    def unavailable(c): raise EnvError('fixture container unavailable')
-    with pytest.raises(EnvError):
-        calibrate_coding(seed,task,provider([]),Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),config(),unavailable)
 
 
 def ready_factory():
@@ -247,30 +242,29 @@ def ready_factory():
 def test_stage2_two_business_failures_and_gate_lock():
     f=ready_factory()
     def bad(_): raise CalibrationFailed('fixture wrong')
-    with pytest.raises(ValueError,match='approve'): f.run_stage2(bad)
-    with pytest.raises(CalibrationFailed): f.run_stage2(bad,approve=True)
+    with pytest.raises(ValueError,match='approve'): f.advance(2,bad)
+    with pytest.raises(CalibrationFailed): f.advance(2,bad,approve=True)
     f=Factory(json.loads(json.dumps(f.state)))
-    with pytest.raises(CircuitOpen): f.run_stage2(bad,approve=True)
+    with pytest.raises(CircuitOpen): f.advance(2,bad,approve=True)
     assert f.state['stage']==1 and f.state['attempts']['fixture']['2']['attempts']==2
 
 
 def test_stage2_infrastructure_two_retries_without_business_failures():
     f=ready_factory();calls=[]
     def unavailable(_): calls.append(1);raise EnvError('fixture 5xx')
-    with pytest.raises(CircuitOpen): f.run_stage2(unavailable,approve=True)
+    for _ in range(2):
+        with pytest.raises(EnvError): f.advance(2,unavailable,approve=True)
+    with pytest.raises(CircuitOpen): f.advance(2,unavailable,approve=True)
     counter=f.state['attempts']['fixture']['2']
     assert len(calls)==3 and counter['env_error']==3 and counter['attempts']==0
     assert f.state['status']=='NEEDS_HUMAN' and f.state['failures']=={}
 
 
 def test_stage2_success_stops_before_stage3():
-    f=ready_factory();f.run_stage2(lambda _:True,approve=True)
+    f=ready_factory();f.advance(2,lambda _:True,approve=True)
     assert f.state['stage']==2 and f.state['gate'] and f.state['status']=='GATE'
 
 
-def test_runner_disabled_cannot_open_transport(tmp_path,seed):
-    runner=CodingRunner(tmp_path,seed,BudgetGuard(1500000),config=config())
-    with pytest.raises(RuntimeError,match='opt-in'): runner(2)
 
 
 def test_judge_reads_tmpfs_xml_via_exec_and_preserves_pytest_output(tmp_path,monkeypatch):

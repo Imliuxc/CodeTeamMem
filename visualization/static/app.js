@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const labels = {READY:'准备就绪', RUNNING:'正在执行', GATE:'等待确认', WAITING_STEP:'等待下一轮', FAILED:'阶段失败', CIRCUIT_OPEN:'战略熔断', LOCKED:'已锁定', COMPLETE:'全部完成', INTERRUPTED:'执行已中断'};
 const eventLabels = {created:'运行已创建',stage_started:'阶段开始',turn_started:'下一轮开始',turn_completed:'协作轮次完成',waiting_step:'等待会话推进',stage_completed:'阶段完成',gate_approved:'Gate 已确认',retry_prepared:'重试已准备',stage_failed:'阶段失败',circuit_open:'触发战略熔断',interrupted:'运行中断',evidence_page:'工具证据'};
-const phaseNames = ['配方与 QA 校验','代码与 Coding 校验','协作流与整段验真','拼接与指标汇总'];
+const phaseNames = ['设计编译','QA 设计验证','Coding 可判性','历史生成与锁定','正式测量'];
 let selectedRun = localStorage.getItem('ctm.run') || '', selectedCase = localStorage.getItem('ctm.case') || '';
 let cursor = 0, events = [], loadedRun = '', busy = false, view = null, runsKey = '', renderKey = '';
 function element(tag, cls, text) { const e = document.createElement(tag); if(cls) e.className=cls; if(text !== undefined) e.textContent=text; return e; }
@@ -31,25 +31,25 @@ function render(c) {
   const key=JSON.stringify([selectedRun,selectedCase,c,events.length]); if(key===renderKey) return; renderKey=key;
   $('overall').textContent=`${labels[c.status]||c.status} / ${c.status}`;
   $('overall').className=`status-pill ${['FAILED','CIRCUIT_OPEN','INTERRUPTED'].includes(c.status)?'error':''}`;
-  $('completed').textContent=`${c.completed_stage} / 4 阶段完成`;
-  const active=c.active_stage||(c.gate?c.completed_stage:Math.min(c.completed_stage+1,4)); $('stages').replaceChildren();
+  $('completed').textContent=`${c.completed_stage} / 5 阶段完成`;
+  const active=c.active_stage||(c.gate?c.completed_stage:Math.min(c.completed_stage+1,5)); $('stages').replaceChildren();
   phaseNames.forEach((name,i)=>{
     const n=i+1, atGate=c.gate&&n===c.completed_stage, state=atGate?'active':n<=c.completed_stage?'done':n===active?(['FAILED','CIRCUIT_OPEN','INTERRUPTED'].includes(c.status)?'error':'active'):'pending';
     const card=element('div','stage'); card.dataset.state=state;
     const number=element('div','stage-number',`STAGE 0${n}`); number.append(element('span','',state==='done'?'✓':state==='active'?'●':state==='error'?'!':'○'));
     card.append(number,element('h3','',name),element('p','',state==='done'?'已完成':state==='pending'?'尚未开始':labels[c.status]||c.status)); $('stages').append(card);
   });
-  const p=c.progress; $('act').textContent=p ? String(p.act).padStart(2,'0') : '—';
+  const p=c.progress; $('act').textContent=p ? String(p.week).padStart(2,'0') : '—';
   $('turn').textContent=p ? (p.done?'完成':p.turns) : '—'; $('turns').textContent=p?p.total_turns:'—';
-  $('exit-condition').textContent=p?(p.exit_condition||'fact_ids'):'未产生'; $('exit-met').textContent=p?(p.exit_met?'已满足':'待满足'):'未产生';
-  $('round-detail').textContent=p?`上一轮：第 ${p.last_act} 幕 · 第 ${p.last_turn} 轮${p.done?' · 全部幕已结束':`；当前幕允许 ${p.min_turns}–${p.max_turns} 轮`}`:'Stage 3 开始后显示幕与轮次信息。';
+  $('exit-condition').textContent=p?(p.exit_condition||'skeleton_complete'):'未产生'; $('exit-met').textContent=p?(p.exit_met?'已满足':'待满足'):'未产生';
+  $('round-detail').textContent=p?`上一轮：第 ${p.week} 幕 · 第 ${p.total_turns} 轮${p.done?' · 全部幕已结束':`；当前幕允许 ${p.min_turns}–${p.max_turns} 轮`}`:'Stage 4 开始后显示幕与轮次信息。';
   $('facts').replaceChildren(); $('fact-count').textContent=c.facts.length;
   for(const f of c.facts) $('facts').append(element('p','',`${f.role} / ${f.id} · ${f.text}`));
   $('dialogue').replaceChildren(); $('dialogue-count').textContent=`${c.dialogue.length} 轮`;
   if(!c.dialogue.length) $('dialogue').append(element('p','placeholder','尚未产生对话，未来轮次不会提前展示。'));
   for(const row of c.dialogue) {
     const m=element('div','message'), h=element('div','message-head');
-    h.append(element('strong','',row.role),element('span','',`幕 ${row.act} / 轮 ${row.sequence+1}`)); m.append(h,element('p','',row.text)); $('dialogue').append(m);
+    h.append(element('strong','',row.role),element('span','',`幕 ${row.week} / 轮 ${row.seq+1}`)); m.append(h,element('p','',row.text)); $('dialogue').append(m);
   }
   $('results').replaceChildren(); const results=Object.entries(c.results);
   if(!results.length) $('results').append(element('p','placeholder','未产生。完成阶段后显示来源与校验结果。'));
@@ -66,7 +66,7 @@ function renderTimeline() {
     const div=element('div',`event ${['stage_failed','circuit_open','interrupted'].includes(e.kind)?'error':''}`), top=element('div','event-top');
     top.append(element('span','',`#${String(e.seq).padStart(4,'0')}`),element('time','',new Date(e.at).toLocaleTimeString('zh-CN',{hour12:false})));
     div.append(top,element('h4','',eventLabels[e.kind]||e.kind));
-    const p=e.payload, text=p.stage?`STAGE ${p.stage}${p.act?` · 幕 ${p.act} / 轮 ${p.turn_in_act}`:''}${p.error?` · ${p.error}`:''}`:p.source?sourceName(p.source):'';
+    const p=e.payload, text=p.stage?`STAGE ${p.stage}${p.week?` · 幕 ${p.week} / 轮 ${p.turn_in_act}`:''}${p.error?` · ${p.error}`:''}`:p.source?sourceName(p.source):'';
     if(text) div.append(element('p','',text));
     if(p.text) { const d=element('details');d.append(element('summary','',`${p.kind} · 第 ${p.page} 页`),element('pre','',p.text));div.append(d); }
     $('timeline').append(div);

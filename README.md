@@ -1,3 +1,40 @@
+# CodeTeamMem：当前 V2 操作指南（2026-11-26）
+
+仅支持 V2 项目流程。数据源为 `domains/` 与 `datasets/refund_v2/project.yaml`、`recipes/`；旧项目源码及执行分支已退役，历史运行记录留盘。设计依据见 [DESIGN_V2.md](DESIGN_V2.md)，完整判分和缺失证据规则见 [V2_NOTES](harness/V2_NOTES.md)。
+
+| Stage | 功能 | Gate |
+|---|---|---|
+| 1 | 设计编译与静态中立性检查 | 编译和静态检查通过 |
+| 2 | QA 设计验证与只读设计审查 | 原始证据重算及五项审查通过 |
+| 3 | Coding 可判性验证 | 参考、错解、代码探针与 Oracle 校验通过 |
+| 4 | 团队历史生成与验真 | 固定参照消融通过，人审摘要批准后锁定 |
+| 5 | 同批正式测量 | 锁证据完整、计划试次齐全，才发布总体指标 |
+
+```sh
+export PYTHONPATH=..
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m pytest harness/tests visualization/tests -q -p no:cacheprovider
+python3 -m benchmark4.harness.compiler --project datasets/refund_v2/project.yaml
+python3 -m benchmark4.harness.factory --project datasets/refund_v2/project.yaml --action check
+python3 -m benchmark4.visualization.server
+python3 -m benchmark4.visualization.control create --demo
+```
+
+compiler 和 check 会写编译证据；保护已有运行记录的验收应在 `/tmp` 源码副本执行。真实模型或 Docker 操作须另获预算与执行授权。真实运行按阶段显式推进，上一 Gate 的 fingerprint 审批与 Stage 4 的 review_digest 锁定审批不同，参数见 factory CLI。生成和验真模型以及未定阈值不得用 Mock 值替代正式配置。
+
+**当前统计规则。** Stage 1–4 只作准入。Stage 5 分母来自锁定计划的 case × context × repeat × regime/condition；格式错和业务错计失败，缺失、重复、环境错误或预算停止阻止完整汇总，不能补零。完整测量按 case 等权，CI 按 case 重采样。来源不可核验为 null，不猜测漏召回；归因只表示预定条件下的诊断分类，不是因果证明。详见 V2_NOTES 的具体条件、排除规则及边界说明。
+
+环境错误与预算停止均不记业务失败；Stage 2/3 环境重试上限来自冻结执行配置。Stage 5 单题环境错误保留部分证据并继续独立题，预算耗尽全局停止；两者都会阻止完整测量发布。原始证据身份校验区分布尔与整数，缺原文不得重放。 仅负对照格式错误导致的证据不足进入 EVIDENCE_INSUFFICIENT，不计业务失败、不自动再调用；普通门禁失败保持业务失败分类。预算超支时保留已返回的原始答案、实测 usage 与工具日志，不将它们计为成功。
+
+**测试迁移规则。** 只测旧格式入口或旧数据特例的测试标为 OLD_ONLY；预算、严格解析、原始证据、锁完整性、来源覆盖、隔离、Gate/熔断和恢复等仍有效的不变量须迁入 V2 编译夹具。不得用 skip/xfail 或减少断言掩盖依赖。Mock 只验证程序行为，不是实测成绩。逐项删除/移植对应见 [测试迁移审计](harness/RETIREMENT_TEST_MAP.md)。
+
+**看板。** 页面只读，五阶段，Stage 4 后锁定；使用 V2 编译、QA、Coding、历史和 Stage 5 原始记录。演示始终标为 Mock。扫描、缺失字段和统计口径见 [visualization/README.md](visualization/README.md)。
+
+---
+
+# 历史记录：pre-V2 pilot 与迁移日志
+
+以下保留当时的实验日志及阶段性实现记录。C01、旧项目、旧四阶段、旧入口、豁免、指标和“当前/最新”等措辞均仅指当时状态，不是现行操作规则，也不作为 V2 正式测量。已退役源码链接可能失效；记录和冻结哈希不回写。V2 批次日志也按当时实现边界阅读，当前规则以上文为准。
+
 ## 2026-11-26：检索来源覆盖口径（I6）
 
 `source_score` 按同一 event 合并已验证的 Unicode 字符区间（左闭右开），重复片段只算一次；有空隙不算完整覆盖。带 `source_chars` 的片段采用 `render_event` 坐标，长度及切片文字必须完全一致；其他显式 start/end 使用原始 event.text 坐标。无坐标片段必须在渲染事件中唯一匹配；伪造坐标、歧义文字、未知来源或未出现在实际检索文本中的片段不计证据，记 unknown。来源表的 `evidence_spans: {fact_id: [start, end]}` 使用原始正文坐标；未声明细粒度跨度时，保守要求整条发言被覆盖，非法跨度不给该事实信用。跨 case 片段仅计 unrelated，不支持本题事实。
@@ -23,53 +60,6 @@
 C 情境按前提失效与世界状态触发分别检查适用错解，完整规则见 [DESIGN_V2 §3.4](DESIGN_V2.md#34-失效设计与区分度)。链长计生效版本，历史参数冻结并检查所有旧版本；商品退款保持实付金额，rule_state 为完整对象，模型及相似度/障碍阈值待 pilot。编译器已按 `kind` 分流 C 检查，并校验声明与前提失效一致，详见 [compiler README](harness/compiler/README.md)。以下历史日志不代表 V2 验收。
 
 # CodeTeamMem 框架
-
-## 项目模式 v1 · 独立出题、共同历史、并行考试
-
-入口为 `harness.factory --project`。示例在 [退款项目](datasets/refund_project/project.yaml)。旧单题 CLI、artifact replay 和 C01 源配方已退役；历史记录保留，不能再用旧入口复验。下文按日期追加的实验记录使用各自当时的入口。
-
-| 步骤 | 工厂做什么 | 验收及来源 |
-|---|---|---|
-| 1 · 出题 | 每题独立运行 B0/B1/B2 × A/B/C × 3 的 QA | 每格分母 3。当前题目、政策、schema、配置和逐次原始回答经 `verify_stage1_report` 重算。B0 全错允许通过。 |
-| 2 · 准备和校准 | 一次复制并校验公共仓库。每题从独立副本运行公共、隐藏、参考和典型错解测试，再运行 27 次 Coding | 参考实现要通过每个环境；基线须在本题失败；每个命名错解至少命中一个指定 pytest 断言所在的测试。逐笔对照三个环境的题面观测、单位、实体及答案。金额和上报各自有样例，输入金额由测试提供。 |
-| 3 · 写历史 | 按排幕表依次生成，按动作解锁私卡、日志和符号，逐幕保存。每道题验真后交给人工审阅 | 全流及仅本题证据每个环境至少 2/3 答对。仅他题、每位参与者跨题发言、该人发言加公共日志分别验证，每个环境 3 次，将格式错按可能猜对计，上限 1/3。预登记的上报题再用完整流抽跑一次 Coding。验真通过只产生审核摘要。 |
-| 4 · 并行考试 | 每种 Memory 摄入一次公开历史；每次查询从同一冻结状态获取独立视图，一次检索供本次 QA 和 Coding 共用 | 按系统／题／环境／重复保存查询、返回文字和来源。计分范围为通过、业务错误、格式错误；配对分母只计双方均可判分的尝试。单侧环境错误、预算停止和未运行单列。项目分差按 case 等权宏平均；不完整时只报告覆盖与暂定诊断。 |
-
-**从仓库根目录运行。** 第一个命令只检查配方及 QA/Coding 样例。第二个命令运行真实 Docker 准入检查与本地测试网关，不调用模型。对应镜像须已存在，镜像名在 `harness/config.yaml`。两题各用独立网络、服务和卷，优先自动分配网段。若默认地址池耗尽，使用项目显式配置的备用池，由 Docker 拒绝重叠分配。
-
-```sh
-export PYTHONPATH=..
-python3 -m benchmark4.harness.factory --project datasets/refund_project/project.yaml --action check
-python3 -m benchmark4.harness.factory --project datasets/refund_project/project.yaml --action preflight --workers 2
-```
-
-**正式运行。** 配置 `CODETEAMMEM_MODEL`、`CODETEAMMEM_API_STYLE=responses` 和提供方凭据后，显式指定本次预算。`--action run` 默认推进至人工审阅，也可用 `--stage 1`、`2` 或 `3` 分步执行。下面的预算是调用上限，实际消耗记录在每次批次目录。运行目录按项目输入、模型、执行配置和框架版本区分。修改来源会生成新版本。
-
-```sh
-python3 -m benchmark4.harness.factory --project datasets/refund_project/project.yaml --action run --budget 12000000
-# 审阅 public_stream.jsonl、sources.json、cases/*/verification.json 和 spotcheck/，将本次 review_digest 赋给 REVIEW_DIGEST
-python3 -m benchmark4.harness.factory --project datasets/refund_project/project.yaml --action lock --approve "$REVIEW_DIGEST"
-python3 -m benchmark4.harness.factory --project datasets/refund_project/project.yaml --action run --stage 4 --budget 6000000 --workers 2 --repeats 3
-```
-
-**怎样复查一个分数。** 在示例项目的 `artifacts/projects/<版本>/` 中，`repo_versions.json` 记录公共文件和各题验收材料的指纹，`cases/<题>/preparation.json` 含逐笔核对表、真实请求观测和逐环境自检。`public_stream.jsonl` 是考生可见内容，`sources.json` 才有题号和证据标签。`PROJECT_LOCKED.json` 绑定两者、校准与验真报告及 Coding 抽查文件。`stage4_runs/<运行>/<系统>/<题>/` 含每次结果。
-
-**给项目加题。** 在 `seeds/` 写角色、事实和 QA，在 `recipes/` 写动作表、任务、可改范围、错解和配对字段。`pairing` 指明观测中的样例列表、实体键和单位键，并按 QA 输出字段选择映射、顺序值列表、选中实体列表或 `id=value` 表示。隐藏测试从本题的 `materials/<题>/tests/examples.json` 读取逐笔预期。最后把题号和各幕加入 `project.yaml`。共享底座中可以有两题的公共接口，两题的参考补丁及判题材料只存在于各自的控制侧目录。
-
-**审阅时看什么。** 对照上报日志和金额题配方，确认日志只包含手工输入与观测结果；复核下游讨论是否透露另一题的原始订单、计算条件或被否决的方案。结合“移除本题证据”的 QA 报告定位可能泄露的原句。一次猜中不足以判定泄题。项目级题目排幕或公共底座损坏会阻止共同交接，单题答错和单题运行故障分别记账。
-
-**白盒口径。** 必需证据分母来自本题各幕要求的去重事实。返回片段能定位到原事件且保留经核验的完整发言时才计覆盖；因此摘要改写可能低估覆盖。无关率的分母是能够定位的去重片段，分子是其中来自其他独立题的片段。这个数描述来源，不能证明答错由该片段导致。缺失来源记为无法核验，未定位片段单列。接入外部 Memory 时实现 `fork_frozen()` 和 `retrieve_with_sources()`，返回本次文本及本次来源；无来源返回 `None`。内置长上下文和分块检索可直接运行。
-
-**离线验收。** `PYTHONPATH=.. python3 -m pytest -q harness/tests visualization/tests`。项目回归固定模型回复，检查移除另一题后能否独立判分、断点恢复、串并行结果与来源是否一致、失败隔离和锁后篡改。固定回复的分数仅用于查验程序；正式题目难度和 Memory 表现以独立的真实模型记录为准。
-
-
-## 项目 Stage 1 的设计审查与返修
-
-项目工厂完成本轮 QA 后启动一次只读 Codex CLI，逐题审查团队约定的必要性、规则来源、跨角色信息、前提失效及独立 Coding 配对。每项结论引用材料文件和事实或试次位置。只有原始 27 次 QA 重算通过、五项设计均通过，才能进入本题 Stage 2。信息不足保留待查。后续成稿盲测与可执行代码收益分别在对应阶段验证。
-
-已有记录可用 `--action review --qa-from <旧项目版本> --model <原模型>` 开始审查。只复用重算匹配当前题面、模型、配置和答案的记录；失败报告也保留失败结论。同一完整报告不重新抽样。改题后用 `--action run --stage 1 --qa-from <上一版本> --budget <剩余预算>`，仅对缺少匹配报告的题答题。CLI 中断后再次执行 review。审查材料、逐项报告、运行日志与两项结论位于版本目录的 stage1_reviews。CLI 账与 DeepSeek 正式及诊断调用单独核对。
-
-两轮正式失败须由 CLI 对照历轮证据重新诊断，当前 Codex 根据可核查的原因在原考点和预算内修订，必要时做最小对照。样例泄题、角色独占全部事实均需返修。配方可选 observation_columns，将同一份公开观测按行展示，完整列出原始字段。上报题使用 ordered_id_amount_list 按顺序比较实际发送的 id 和原生整数或字符串金额，跳过的请求不进入列表。相同输入的重复回答不替换失败分母；预算中断、环境故障及证据不足分别记录。换场景、换考点、增加预算由建题人确认。
 
 ## Stage 1 当前验收规则（2026-11-24 收口）
 

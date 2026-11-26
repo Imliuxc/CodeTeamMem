@@ -14,10 +14,11 @@ def test_transitions_and_gates():
     with pytest.raises(ValueError, match='approve'): f.advance(2, success)
     assert called == [1]
     f.advance(2, success, approve=True)
-    assert f.advance(3, success, approve=True)['status'] == 'LOCKED'
-    assert f.advance(4, success, approve=True)['status'] == 'COMPLETE'
+    assert f.advance(3, success, approve=True)['status'] == 'GATE'
+    assert f.advance(4, success, approve=True)['status'] == 'LOCKED'
+    assert f.advance(5, success, approve=True)['status'] == 'COMPLETE'
     with pytest.raises(ValueError): f.advance(4, success, approve=True)
-    assert called == [1,2,3,4]
+    assert called == [1,2,3,4,5]
 
 
 def test_two_failures_persist():
@@ -36,7 +37,7 @@ def test_two_failures_persist():
 
 def test_auto():
     f = Factory()
-    for stage in range(1,5): f.advance(stage, lambda _: True, mode='auto')
+    for stage in range(1,6): f.advance(stage, lambda _: True, mode='auto')
     assert f.state['status'] == 'COMPLETE' and not f.state['gate']
 
 

@@ -54,8 +54,11 @@ def test_render_rejects_null_same_model_and_exhaustion(tmp_path):
     v=Verifier();v.model='generator'
     with pytest.raises(ValueError,match='distinct'):
         run(p,ver=v)
+    rejector=Verifier(999)
     with pytest.raises(ValueError,match='render event failed'):
-        run(p,ver=Verifier(999))
+        run(p,ver=rejector)
+    assert len(rejector.calls)==p.config['render']['max_regenerations']+1
+    assert not (p.out/'public_stream.jsonl').exists()
 
 
 def test_render_blocks_evaluation_entities_and_gold(tmp_path):

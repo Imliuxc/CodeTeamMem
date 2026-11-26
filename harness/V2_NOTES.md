@@ -1,3 +1,9 @@
+# 当前状态：Batch 2b-3 / 2c
+
+旧项目执行路径已退役，仅保留 V2 五阶段。CLI 不再提供旧项目 QA 导入和 repeats 参数；重复数来自锁定 construction 配置。看板读取 V2 证据，演示为 Mock。下文 2b-1/2b-2 中“保留旧入口”等措辞是批次历史，不是当前兼容承诺；判分、分母、缺失证据及诊断规则继续有效。
+
+本批回归收口：QA/历史原始证据身份逐项按类型敏感的摘要比较，布尔值不能冒充整数重复编号；缺 raw_answer 拒绝重放。Stage 2/3 环境失败次数分别使用冻结 execution.stage1/stage2.infrastructure_retries，初次加配置次数后 NEEDS_HUMAN，仍不计业务失败。Stage 5 单题环境错误保留已写结果并停止该题后续调用，继续其他独立题；预算耗尽则全局停止。任一缺失条件或试次仍使完整性门禁失败，不发布总体分数。 仅负对照格式错误导致的证据不足进入 EVIDENCE_INSUFFICIENT，不计业务失败、不自动再调用；普通门禁失败保持业务失败分类。预算超支时保留已返回的原始答案、实测 usage 与工具日志，不将它们计为成功。
+
 # V2 Batch 2b-1：Stages 1–3
 
 依据 [DESIGN_V2](../DESIGN_V2.md) 第二至四部分与[完整示例](../DESIGN_V2_EXAMPLE.md) §0–5、§8。旧 refund_project/refund_four 保留原入口和编号。本批只实现新格式 Stage 1–3；V2 CLI 接受 Stage 2–5，但 Stage 4/5 与 lock 明确拒绝执行，等待后续批次。

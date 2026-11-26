@@ -7,6 +7,8 @@ import re
 
 from .act_stream_builder import validate_turn
 from .calls import BudgetedCalls
+from .budget_guard import BudgetExceeded
+from .stage1_errors import EnvError
 from .common import read
 from .compiler import load_kernel
 from .project import digest, save, tree
@@ -151,7 +153,7 @@ def summarize(project,case,public,sources,records):
     if len(records)!=len(plan): raise ValueError('incomplete history verification')
     groups={}
     for item,record in zip(plan,records):
-        if record['item']!=item: raise ValueError('history verification inputs changed')
+        if digest(record['item'])!=digest(item): raise ValueError('history verification inputs changed')
         try: outcome='pass' if parse(record['raw_answer'],item['expected'])==item['expected'] else 'model_wrong'
         except (ValueError,TypeError): outcome='parse_error'
         if record['outcome']!=outcome: raise ValueError('history verification outcome changed')
@@ -186,13 +188,22 @@ def verify_case(project,case,public,sources,verifier,tokenizer,guard):
     report=dict(case=case,stage=4,complete=False,passed=False,records=[],history_hash=digest(public),sources_hash=digest(sources))
     try:
         for item in verification_items(project,case,public,sources):
-            raw=calls.call(item['payload'],phase='verification')
+            try:
+                raw=calls.call(item['payload'],phase='verification')
+            except (BudgetExceeded,EnvError) as exc:
+                measured=calls.records[-1]
+                report['records'].append(dict(item=item,raw_answer=measured.get('text'),
+                    outcome='budget_stop' if isinstance(exc,BudgetExceeded) else 'env_error',
+                    **{k:v for k,v in measured.items() if k != 'text'}))
+                raise
             try: outcome='pass' if parse(raw,item['expected'])==item['expected'] else 'model_wrong'
             except (ValueError,TypeError): outcome='parse_error'
             report['records'].append(dict(item=item,raw_answer=raw,outcome=outcome))
         report.update(summarize(project,case,public,sources,report['records']))
         return report
-    finally: save(project.case_dir(case)/'verification.json',report)
+    finally:
+        report['budget_accounted_tokens']=guard.spent
+        save(project.case_dir(case)/'verification.json',report)
 
 
 def stage4(project,generator,verifier,tokenizer,guard):
