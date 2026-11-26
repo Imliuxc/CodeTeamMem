@@ -84,7 +84,7 @@ def qa_trial(project,case,context,memory,provider,tokenizer,guard):
     rows=[r for r in data['instances'] if r['set']=='qa' and r['context']==context]
     if not rows: raise ValueError('missing formal QA instances')
     expected={r['id']:r['expected'] for r in rows}
-    item=dict(context=context,memory_text=memory,
+    item=dict(context=context,memory_text=memory,entity_fields=inputs['domain']['entity_fields'],
         public_policy=inputs['domain']['public_policy']+'\n'+data['contexts'][context].get('public_text_added',''),
         snapshot=dict(world=data['contexts'][context]['world'],items=[r['order'] for r in rows]),
         question='逐笔给出应向用户收回的运费（分）',output_schema={'result':'string_int_map'})

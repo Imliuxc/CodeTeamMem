@@ -145,7 +145,7 @@ def verification_items(project,case,public,sources):
                 expected={r['id']:kernel(r['order'],state['world'],previous['state'],project.inputs[case]['slot']['constants']) for r in instances}
             for repeat in range(project.config['verify']['ablation_runs']):
                 yield dict(name=name,context=context,repeat=repeat,expected=expected,previous_version=previous['version'] if previous else None,
-                           payload=dict(regime=name,context=context,memory_text='\n'.join(r['text'] for r in rows),
+                           payload=dict(entity_fields=project.inputs[case]['domain']['entity_fields'],regime=name,context=context,memory_text='\n'.join(r['text'] for r in rows),
                                         public_policy=project.inputs[case]['domain']['public_policy']+'\n'+state.get('public_text_added',''),
                                         snapshot=dict(world=state['world'],items=[r['order'] for r in instances]),
                                         question='逐笔给出应向用户收回的运费（分）',output_schema={'result':'string_int_map'}))

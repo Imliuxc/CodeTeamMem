@@ -150,7 +150,7 @@ def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor,
     import json
     from .budget_guard import BudgetExceeded
     header = {'instruction':task['instruction'], 'public_policy':seed['public_policy'],
-              'data_schema':seed['data_schema'], 'team_record':seed['qa']['anchor_contexts'][anchor],
+              'data_schema':seed['data_schema'], 'entity_fields':seed['data_schema'], 'team_record':seed['qa']['anchor_contexts'][anchor],
               'writable_paths':task['writable_paths'],
               'workspace_root':'/home/worker/workspace',
               'workflow':'Continue from the executed tool history. Select one NEXT function call. '
