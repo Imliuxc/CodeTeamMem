@@ -5,6 +5,10 @@ class EnvError(RuntimeError):
     category = 'env_error'
 
 
+class EvidenceInsufficient(ValueError):
+    """Pause Stage 1 without charging a business failure or retrying transport."""
+
+
 class CalibrationFailed(ValueError):
     def __init__(self, message, category='model_wrong'):
         super().__init__(message)

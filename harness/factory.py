@@ -8,7 +8,7 @@ from .run_coding_calibration import check_evidence
 from .act_stream_builder import build, verify
 from .merge_dataset_stream import load_stream, save_stream, merge
 from .run_memory_benchmark import summarize
-from .stage1_errors import EnvError, CalibrationFailed
+from .stage1_errors import EnvError, CalibrationFailed, EvidenceInsufficient
 from .budget_guard import BudgetExceeded
 
 
@@ -28,6 +28,8 @@ class Factory:
         s = self.state
         if mode not in {'auto', 'supervised'}: raise ValueError('unknown mode')
         if s['status'] in {'CIRCUIT_OPEN','NEEDS_HUMAN'}: raise CircuitOpen('Stop patching; propose simplifying this stage')
+        if stage == 1 and s['status'] == 'EVIDENCE_INSUFFICIENT':
+            raise EvidenceInsufficient('Stage 1 is paused for evidence review')
         if stage != s['stage'] + 1 or stage not in range(1,5): raise ValueError('stages must run in order')
         if s['gate'] and not approve: raise ValueError('Gate requires explicit --approve')
         self.on_event({'kind': 'stage_started', 'stage': stage})
@@ -35,6 +37,10 @@ class Factory:
             result = runner(stage)
             if result is not True: raise ValueError('stage did not explicitly pass')
         except Exception as exc:
+            if stage == 1 and isinstance(exc, EvidenceInsufficient):
+                s.update(status='EVIDENCE_INSUFFICIENT', error=str(exc))
+                self.on_event({'kind':'stage_paused', 'stage':stage, 'state':deepcopy(s)})
+                raise
             if stage in (1, 2):
                 counter = self._stage_counter(stage)
                 if isinstance(exc, EnvError):
@@ -44,6 +50,7 @@ class Factory:
                     self.on_event({'kind':'stage_failed', 'stage':stage, 'state':deepcopy(s)})
                     raise
                 if isinstance(exc, BudgetExceeded):
+                    if stage == 1: counter['budget_stop'] = counter.get('budget_stop', 0) + 1
                     s.update(status='NEEDS_HUMAN', error=str(exc))
                     raise
                 category = getattr(exc, 'category', 'model_wrong')
@@ -135,20 +142,22 @@ class Stage1Runner:
             if (history/f'{index:04d}.json').exists():
                 write(self.output, read(history/f'{index:04d}.json'))
         if not result['passed']:
+            if result.get('status') == 'EVIDENCE_INSUFFICIENT':
+                raise EvidenceInsufficient('negative-control parse errors can change Stage 1 admission')
             category = 'parse_error' if result['outcomes']['parse_error'] else 'model_wrong'
             raise CalibrationFailed('Stage 1 QA threshold gate failed', category)
         return True
 
 
-def artifact_runner(dataset, seed):
+def artifact_runner(dataset, seed, *, config=None):
     base = dataset/'cases'/seed['id']
     def run(stage):
         if stage == 1:
-            from .run_qa_calibration import check_stage1
+            from .run_qa_calibration import verify_stage1_report
             result = read(base/'qa_calibration.json')
-            checker = check_stage1 if 'qa' in seed else check  # legacy technical replays only
-            if 'qa' in seed and not result.get('complete'): raise ValueError('incomplete Stage 1 artifact')
-            if not checker(result['scores']): raise ValueError('QA anchor gate failed')
+            if 'qa' in seed:
+                verify_stage1_report(seed, result, config=config)
+            elif not check(result['scores']): raise ValueError('QA anchor gate failed')
         elif stage == 2:
             check_evidence(read(base/'coding_evidence.json'))
             result = read(base/'coding_calibration.json')
@@ -182,6 +191,10 @@ def artifact_runner(dataset, seed):
 
 
 def main():
+    import sys
+    if any(arg == "--project" or arg.startswith("--project=") for arg in sys.argv[1:]):
+        from .project_factory import main as project_main
+        return project_main(sys.argv[1:])
     p = selector(__doc__)
     p.add_argument('--mode', choices=['supervised','auto'], default='supervised')
     p.add_argument('--stage', type=int, choices=range(1,5))
@@ -211,7 +224,8 @@ def main():
                 continue
             while factory.state['stage'] < 4:
                 stage = args.stage or factory.state['stage'] + 1
-                factory.advance(stage, artifact_runner(args.dataset, seed), mode=args.mode, approve=args.approve)
+                replay_config = read(args.config) if stage == 1 and args.config else None
+                factory.advance(stage, artifact_runner(args.dataset, seed, config=replay_config), mode=args.mode, approve=args.approve)
                 write(path, factory.state)
                 print(f"{seed['id']}: stage {stage} {factory.state['status']}")
                 if args.stage or args.mode == 'supervised': break

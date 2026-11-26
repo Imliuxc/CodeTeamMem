@@ -7,9 +7,12 @@ DIMENSIONS = {'cross_role_contract', 'unwritten_business_constraint', 'architect
 ROLES = {'pm_lead', 'dev_backend', 'dev_frontend', 'dev_infra_ops', 'qa_engineer'}
 GOLD = ('rule', 'key_premise', 'scope_boundary', 'dead_end')
 
+# Canonical content digest of the already LOCKED C01 seed, not an ID-only bypass.
+# Only the new entity-disjointness / A-C-change checks are grandfathered.
+LOCKED_C01_SEED_HASH = '82b68f430bb917e3feaa9467be0bed549f82b9f38491614a9499f98022fbacc3'
 
-def _validate(seed):
-    errors = []
+
+def _validate(seed, errors):
     def need(ok, message):
         if not ok: errors.append(message)
     need(bool(seed.get('id')), 'id required')
@@ -56,15 +59,23 @@ def _validate(seed):
         need(set(act.get('required_facts', [])) <= available, 'exit requires locked/unknown fact')
     try: check_profiles(seed.get('external_profiles', {}))
     except (ValueError, KeyError, TypeError) as exc: errors.append(str(exc))
+    from .run_qa_calibration import fingerprint
+    locked_c01 = (seed.get('id') == 'C01_refund_display_contract'
+                  and fingerprint(seed) == LOCKED_C01_SEED_HASH)
+    new_qa = 'qa' in seed and not locked_c01
     partition=seed.get('entity_partition',{})
-    if partition.get('require_disjoint'):
-        fields=set(partition.get('id_fields',[]))
+    if new_qa:
+        need(partition.get('require_disjoint', True) is True, 'new QA requires disjoint history/evaluation entities')
+    if new_qa or partition.get('require_disjoint'):
+        id_fields = partition.get('id_fields', [])
+        need(isinstance(id_fields, list) and all(isinstance(x,str) and x for x in id_fields), 'invalid entity id_fields')
+        fields=set(id_fields)
         need(bool(fields),'entity id_fields required')
         def entity_ids(value):
             found=set()
             if isinstance(value,dict):
                 for k,v in value.items():
-                    if k in fields and isinstance(v,str):found.add(v)
+                    if k in fields and type(v) in (str,int):found.add(str(v))
                     found.update(entity_ids(v))
             elif isinstance(value,list):
                 for v in value:found.update(entity_ids(v))
@@ -86,11 +97,17 @@ def _validate(seed):
         need(len({qa['dialogues'][c]['turn_2'] for c in 'ABC'}) == 1, 'neutral Turn 2 must be identical')
         for c in 'ABC':
             text = qa['dialogues'][c]['turn_1'] + qa['dialogues'][c]['turn_2']
-            need(bool(text.strip()) and not re.search(r'gold|B[012]|E[1-4]|O[1-5]|unlock_act', text), 'QA instruction contains meta leakage')
+            need(bool(text.strip()) and not re.search(r'gold|B[012]|E[1-4]|O[1-5]|unlock_act', text, re.I), 'QA instruction contains meta leakage')
         from .run_qa_calibration import parse_exact
         import json
         need(bool(qa['output_schema']), 'output schema required')
-        for value in qa['expected'].values(): parse_exact(json.dumps(value), qa['output_schema'])
+        parsed = {}
+        for context, value in qa['expected'].items():
+            try: parsed[context] = parse_exact(json.dumps(value), qa['output_schema'])
+            except (ValueError, TypeError) as exc:
+                errors.append(f'invalid expected answer {context}: {exc}')
+        if new_qa and 'A' in parsed and 'C' in parsed:
+            need(parsed['A'] != parsed['C'], 'A/C expected answers must differ for new QA')
         paths = seed.get('watched_files', [])
         need(bool(paths) and len(set(paths)) == len(paths), 'watched_files required and unique')
         from pathlib import PurePosixPath
@@ -99,10 +116,12 @@ def _validate(seed):
 
 
 def validate(seed):
+    errors = []
     try:
-        return _validate(seed)
+        _validate(seed, errors)
     except (TypeError, KeyError, AttributeError, ValueError) as exc:
-        return [f'invalid seed structure: {exc}']
+        errors.append(f'invalid seed structure: {exc}')
+    return errors
 
 
 def validate_dataset(items):
