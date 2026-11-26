@@ -1,18 +1,19 @@
-"""Five-stage V2 controller; this batch implements admission Stages 1–3."""
+"""Five-stage V2 controller with reviewed history locks and formal measurement."""
 from datetime import datetime, timezone
 from uuid import uuid4
 
 from .budget_guard import BudgetGuard
 from .common import read
 from .factory import Factory
-from .project import save
+from .project import save, digest, tree
 from .project_factory import Batch, exclusive, require_batch
 from .stage1_errors import CalibrationFailed, EnvError
 from .stage1_provider import OpenAIChatProvider, Utf8BoundTokenizer
 
 
 def run_project(project, action, *, stage=None, provider=None, tokenizer=None, budget=None,
-                workers=2, approval=None, reviewer=None, sandbox_factory=None, **unused):
+                workers=2, approval=None, reviewer=None, sandbox_factory=None,
+                generator_provider=None, verifier_provider=None, adapters=None, **unused):
     from . import v2_qa, v2_coding
     from .v2_neutrality import static_check
     project.assert_inputs()
@@ -24,6 +25,12 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
     run_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')+'-'+uuid4().hex[:8]
     archive = project.out/'batches'/run_id
     with exclusive(project):
+        if action == 'lock' or (action == 'run' and stage in (4, 5)):
+            return _later_stages(project, factory, action, stage, provider, tokenizer, budget,
+                                 approval, generator_provider, verifier_provider, adapters,
+                                 sandbox_factory, run_id, state_path)
+        if (project.out/'PROJECT_LOCKED.json').exists() and action != 'check':
+            raise ValueError('project version already locked')
         if action == 'check':
             results = {}
             def check(_):
@@ -52,11 +59,9 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
                 project.require_models()
             return v2_qa.review(project, reviewer=reviewer)
         if action != 'run':
-            raise ValueError('V2 locking is reserved for Stage 4 (not implemented in Batch 2b-1)')
+            raise ValueError('unknown V2 action')
         if stage not in (2,3,4,5):
             raise ValueError('V2 run requires --stage 2..5; Stage 1 uses --action check')
-        if stage in (4,5):
-            raise ValueError(f'V2 Stage {stage} is not implemented in Batch 2b-1')
         if type(budget) is not int or budget < 1:
             raise ValueError('V2 run requires a positive explicit --budget')
         if isinstance(provider, OpenAIChatProvider):
@@ -97,10 +102,96 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
             if stage == 2:
                 review = v2_qa.review(project, reviewer=reviewer)
                 return all(row['passed'] for row in review['cases'].values())
-            return all(row['value']['gate']['passed'] for row in results.values())
+            passed = all(row['value']['gate']['passed'] for row in results.values())
+            if passed:
+                save(project.out/'stage3_admission.json', _stage3_evidence(project))
+            return passed
         try:
             factory.advance(stage, execute, approve=approval == project.version)
         finally:
             factory.state['budget_accounted_tokens'] = budget - batch.remaining
             save(state_path, factory.state)
         return dict(stage=stage, version=project.version, state=factory.state, approval=project.version)
+
+
+def _stage3_evidence(project):
+    """Bind successful construction reports and candidate traces before rendering."""
+    return {case: {p:h for p,h in tree(project.case_dir(case)).items()
+                   if p in ('stage3_report.json', 'preflight.json', 'coding_task.json', 'hidden_tests.json')
+                   or p.startswith(('coding_writes/', 'coding_candidates/'))}
+            for case in project.spec['cases']}
+
+
+def _later_stages(project, factory, action, stage, provider, tokenizer, budget, approval,
+                  generator, verifier, adapters, sandbox_factory, run_id, state_path):
+    from . import v2_history, v2_exam
+    from .budget_guard import BudgetExceeded
+    locked = project.out/'PROJECT_LOCKED.json'
+    if action == 'lock':
+        evidence = v2_history.manifest(project)
+        if approval != digest(evidence):
+            raise ValueError('review digest does not match current evidence')
+        if factory.state['stage'] != 4:
+            raise ValueError('Stage 4 review required before lock')
+        if locked.exists():
+            v2_history.validate_lock(project)
+        else:
+            save(locked, dict(status='LOCKED', review_digest=approval, evidence=evidence,
+                              approved_utc=run_id))
+        factory.state.update(status='LOCKED', gate=True)
+        save(state_path, factory.state)
+        return dict(status='LOCKED', path=str(locked), review_digest=approval)
+    if stage == 5:
+        v2_history.validate_lock(project)
+    elif locked.exists():
+        raise ValueError('project version already locked')
+    if type(budget) is not int or budget < 1:
+        raise ValueError('V2 run requires a positive explicit --budget')
+    verifier = verifier or provider
+    if isinstance(verifier, OpenAIChatProvider) or isinstance(generator, OpenAIChatProvider):
+        models = project.require_models()
+        if verifier is not None and getattr(verifier, 'model', None) != models['verifier']:
+            raise ValueError('configured verifier model required')
+        if stage == 4 and generator is not None and getattr(generator, 'model', None) != models['generator']:
+            raise ValueError('configured generator model required')
+    if verifier is None:
+        models = project.require_models()
+        verifier = OpenAIChatProvider.from_env(enabled=True, model=models['verifier'],
+                                               temperature=project.config['qa']['temperature'])
+    if stage == 4 and generator is None:
+        models = project.require_models()
+        generator = OpenAIChatProvider.from_env(enabled=True, model=models['generator'],
+                                                temperature=project.config['qa']['temperature'])
+    if stage == 4:
+        if read(project.out/'stage3_admission.json') != _stage3_evidence(project):
+            raise ValueError('Stage 3 admission evidence changed')
+        from . import v2_qa
+        def no_review(*args):
+            raise ValueError('Stage 2 evidence changed; repeat admission')
+        if not all(r['passed'] for r in v2_qa.review(project, reviewer=no_review)['cases'].values()):
+            raise ValueError('Stage 2 admission evidence does not pass')
+    guard = BudgetGuard(budget, enabled=True)
+    result = {}
+    def execute(_):
+        if stage == 4:
+            result.update(v2_history.stage4(project, generator, verifier, tokenizer, guard))
+            return result['passed']
+        output = project.out/'stage5_runs'/run_id
+        result.update(v2_exam.run(project, verifier, tokenizer, guard, output,
+                                  adapters=adapters, sandbox_factory=sandbox_factory))
+        if not result['complete']:
+            if guard.tripped:
+                raise BudgetExceeded('Stage 5 incomplete: budget exhausted')
+            raise EnvError('Stage 5 incomplete; inspect summary and trial evidence')
+        return True
+    try:
+        factory.advance(stage, execute, approve=approval == project.version or stage == 5)
+        if stage == 4:
+            factory.state.update(status='awaiting_review', gate=True)
+            evidence = v2_history.manifest(project)
+            result.update(status='awaiting_review', review_digest=digest(evidence),
+                          review_cases=evidence['review_cases'], directory=str(project.out))
+        return dict(result, stage=stage, version=project.version, state=factory.state)
+    finally:
+        factory.state['budget_accounted_tokens'] = guard.spent
+        save(state_path, factory.state)

@@ -257,3 +257,7 @@ Mock 演示与已有产物校验/回放严格区分；Stage 3 的 LOCKED 只表�
 ### 2026-11-26：V2 Batch 2b-1（离线实现）
 
 新增 V2 项目 Stage 1 编译/中立性检查、Stage 2 QA 设计验证与只读审查、Stage 3 宿主机 Coding 判题及无模型 preflight 入口。保留旧 refund_project/refund_four。V2 Stage 4–5 暂未实现，真实模型配置保持 null；本批只用 mock provider/sandbox 验证流程，不作为模型测量。长期判分标准、统计分母、证据处理、Gate 与设计歧义的解释统一见 [harness/V2_NOTES.md](harness/V2_NOTES.md)。
+
+### 2026-11-26：V2 Batch 2b-2（离线实现）
+
+V2 项目接通 Stage 4 逐事件历史生成、不同模型验真、固定参照消融与审阅摘要锁定，以及 Stage 5 全情境配对 QA/Coding 测量。Stage 5 必须校验 PROJECT_LOCKED.json；每个系统/题/情境/重复只检索一次，三个条件共用结果。正式汇总要求计划试次齐全且可计分，否则不发布总体指标。重复数来自锁定的 construction.qa.repeats；置信区间按 case 重采样，不能把同题订单当独立样本。归因、缺失来源处理、分母、消融阈值解释与尚未验证事项见 [harness/V2_NOTES.md](harness/V2_NOTES.md#batch-2b-2stage-45-项目流程)。本轮只使用 mock，不构成模型成绩；旧项目仍保留原流程。

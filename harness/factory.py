@@ -33,6 +33,10 @@ class Factory:
             result = runner(stage)
             if result is not True: raise ValueError('stage did not explicitly pass')
         except Exception as exc:
+            if self.stages == 5 and stage in (4, 5) and isinstance(exc, (EnvError, BudgetExceeded)):
+                s.update(status='NEEDS_HUMAN' if isinstance(exc, BudgetExceeded) else 'ENV_RETRY', error=str(exc))
+                self.on_event({'kind':'stage_paused', 'stage':stage, 'state':deepcopy(s)})
+                raise
             if stage == self.qa_stage and isinstance(exc, EvidenceInsufficient):
                 s.update(status='EVIDENCE_INSUFFICIENT', error=str(exc))
                 self.on_event({'kind':'stage_paused', 'stage':stage, 'state':deepcopy(s)})

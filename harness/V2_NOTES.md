@@ -30,3 +30,27 @@
 5. closest_wrong_path 采用原始隐藏输出完整向量精确匹配；多条错路完全相同则按名字排序取第一条，同时保留 matching_wrong_paths 和匹配计数；无完整匹配为 other，不能把近似匹配当成因果归因。
 6. 回归检查对每笔隐藏订单验证既有 refund_goods = paid_cents；不使用示例中省略输入的 REG-1 占位数据。错解 k 按适用情境逐一检查，比聚合后凑 k 更明确。
 7. 本批不接 V2 Stage 4–5、历史生成、正式测量、可视化看板或旧流程删除；CLI 不把它们映射到旧流程。
+
+## Batch 2b-2：Stage 4–5 项目流程
+
+本批接通新 V2 的 `run --stage 4`、`lock --approve <review_digest>` 和 `run --stage 5`。Stage 4 前核对 Stage 3 成功时固定的报告/候选/写入轨迹哈希，并重放 Stage 2 原始 QA 与缓存审查。历史通过后状态为 `awaiting_review`；锁定审批摘要包含抽样 case 清单（固定 seed、向上取整、至少一题，并加入恰好过线项）。Stage 5 校验锁内全部构造证据，不能凭 state.json 的 LOCKED 字样入场。Stage 4/5 的预算与环境中断不计入业务失败熔断。旧项目继续使用原流程。
+
+### 判断标准与证据范围
+
+- 渲染只处理编译骨架；公开流仅有 seq/week/role/kind/text，case/event_id/purpose/memory_points 留在来源表。git_diff 由编译实现重新计算并比对。每条非代码事件独立生成，L1 复用 validate_turn，扫描全项目 validation/qa/hidden ID；L2 使用不同模型身份检查表达与提前泄漏。最多初次生成加 max_regenerations 次重写；失败事件不进入公开流。相似度阈值 null 明确拒绝运行，仓库仍不替用户决定 pilot 阈值。
+- 验真只用 validation 批次与固定参照档，不调用被测适配器。每个消融的分母为适用情境数 × verify.ablation_runs；整批 JSON 精确正确才算该次正确。parse_error 留在失败分母，负对照还以其可能全部正确的上界检查，不能用格式错误证明信息不足。消融报告保留原始回答，锁定时重新计算分数。区分度为 oracle_evidence 正确率减最高单角色正确率。
+- Stage 5 计划覆盖所有编译情境 × qa.repeats × 所有参照/系统档。每条包含 QA、提示 Coding、自然 Coding，oracle_rule 不执行提示 Coding。QA 用 qa 留出集；Coding 用 hidden 留出集及原有宿主机变形/回归判题。每个系统/题/情境/重复 fork_frozen 后只检索一次，query 为 issue，断言不含候选措辞；三个条件共享同一文本。
+- 检索覆盖以 sources 与来源表交叉核对，必要事件由 memory_points.set_by 对应的 premise/evidence/propose/approve 推导。RAG 片段须能覆盖完整事件，不能只凭 seq 声称支持。来源不可用为 null，不能当作已证实的检索遗漏。per_point 按带该点标签的全部实例/测试判断。
+- 归因是固定条件下的诊断规则，不声称识别真实心理因果：环境/预算或 Oracle 结果缺失为 excluded；Oracle Coding 业务失败为 coding_ability；非单调组合（例如 QA 错而 Coding 对）为 inconsistent；其余依次为 retrieval_miss/comprehension/grounding/trigger/success。QA 错且来源未知时归 inconsistent，不猜测 retrieval_miss。
+- 完整性采用 2a 门禁：计划 key 必须恰好齐全、唯一，所有必需条件均为 pass/model_wrong/parse_error；缺失、预算、环境和不可计分结果使 complete=false，systems/references 为空，不发布总体率、收益、CI 或排名。完整运行按题等权汇总成功率；每题内部全部情境和重复等权。net_gain_coding = system − no_memory（自然 Coding）；gap = oracle_evidence − system。归因份额以非 excluded 试次为分母；per_point 只纳入实际覆盖该点的题和情境，缺失不当作正确。
+- CI 以 case 为重采样单位，采用 measurement.bootstrap.seed/n_boot；默认 20261126/2000，仅为统计程序配置，不是实测。Kendall 使用 tau-b 处理并列；少于两个系统或全并列分母为零时为 null。单题 CI 退化，不能据此宣称泛化稳定。
+
+### 本批明确记录的解释与限制
+
+1. 示例未给 drop_events 和 drop_source 的数值阈值：分别复用 verify.single_role_max 与 verify.full_history_min；前者要求前提失效情境低分，后者要求旧版本精确答案匹配率高。没有新增暗含常数。
+2. QA 主线继续按示例的每情境整批应用题调用，未新增辅助四要素选择题/代码评审题，也未改成每实例调用；与第三部分 per_item 的差异延续 2b-1，正式数据应标明这一调用单位。
+3. 必要事件采用编译结构的当前 set_by 来源，不做模型语义推断。公开流中的噪声来自编译器已按 project.history 生成的 skeleton；pytest 载体若无绑定的 Stage 3 原始日志则拒绝，不伪造测试日志。
+4. 源码指纹新增 memory_adapters/*.py，防止适配器实现变化复用旧版本。CLI 的旧 --repeats 参数仅作用旧项目，V2 正式重复数使用锁定 construction.qa.repeats，避免锁后改变分母。
+5. 本批仅离线 mock 验证；未执行真实模型、Docker、人工历史语义审阅或统计实测。生成与验真模型 ID 及 gold 相似度阈值仍需真实运行前配置。
+
+补充实现边界：Stage 4 的 no_memory 参照也作为负对照，阈值按 verify.no_memory_max 的 inverse_candidate_count_plus_margin 计算，candidate_count 取各属性候选数的笛卡尔积（与 Stage 3 代码探针一致）。drop_source 仅检查 decide 操作，使用编译出的 base/near-miss 情境；前提事件只检查 recipe.invalidate 指向的失效情境。同周后续事件也纳入 L2 提前泄漏检查。相似度使用 SequenceMatcher 全文比例，并把含完整 gold 片段的情况置为 1；最近上下文窗口为六条。项目噪声沿用编译器每 case 生成的事件，多 case 会各自带入噪声，未在此重定义编译规则。
