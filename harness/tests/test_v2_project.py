@@ -30,6 +30,7 @@ def test_loader_compiles_and_binds_inputs(tmp_path):
 
 def test_models_fail_closed(tmp_path):
     project = make_project(tmp_path)
+    project.config['models'].update(generator=None, verifier=None, same_model_limitation=False)
     with pytest.raises(ValueError, match='models.generator'):
         project.require_models()
     project.config['models'].update(generator='same',verifier='same')
@@ -89,3 +90,13 @@ def test_construction_stage_budgets():
     for value in (0,-1,True,1.5,'100',None):
         cfg['budgets']['stage2']=value
         with pytest.raises(ValueError): stage_budget(cfg,2)
+
+
+@pytest.mark.parametrize('flag',[False,None,1,'true',True])
+def test_same_model_explicit_opt_in(flag):
+    project = object.__new__(V2Project)
+    project.config = {'models':{'generator':'same','verifier':'same','same_model_limitation':flag}}
+    if flag is True:
+        assert project.require_models()['generator'] == 'same'
+    else:
+        with pytest.raises(ValueError, match='must differ'): project.require_models()

@@ -14,7 +14,7 @@
 
 `run --stage 2/3 --budget N --approve <fingerprint>` 消耗前一 Gate 的明确批准；同阶段两次业务失败熔断，预算耗尽进入 NEEDS_HUMAN，环境错误单列。复用既有 Factory、Batch、BudgetGuard 和 Coding 进展限制。Stage 3 前重新验证 Stage 2 原始 QA 与缓存审查，不信任报告中的 passed。`preflight` 实现无模型 Docker 自检；本批没有真实运行它。
 
-真实调用前必须设置 construction 的 models.generator 和 models.verifier，且两者不同。仓库保持 null。模型、沙箱、设计审查均可注入测试替身；mock 只验证程序行为，不构成模型表现或论文测量。
+真实调用前必须设置 construction 的 models.generator 和 models.verifier；默认拒绝相同身份，仅显式 same_model_limitation: true 可例外。模型、沙箱、设计审查均可注入测试替身；mock 只验证程序行为，不构成模型表现或论文测量。
 
 ## 判断规则、分母及边界
 
@@ -68,3 +68,7 @@ V2 QA 恢复旧提示的“仅输出指定 JSON，不要解释”，明确顶层
 
 ## 2026-11-27：V2 构造预算
 所有 V2 阶段从 construction.yaml 的 budgets.stage2..stage5 读取总限额（300万/2000万/500万/3000万），再与 CLI --budget 取较小值。budgets.per_case 可逐阶段覆盖单题上限，未配置时等于阶段上限。Stage 4 生成与验真共享单题预算，Stage 5 同题全部条件共享单题预算；共同受总预算限制。冻结 config.yaml 执行策略不变，旧阶段编号限额不再用于 V2。
+
+
+## 2026-11-27：用户选择同模型
+生成与验真统一 deepseek-v4-1-flash-260910，same_model_limitation: true 显式承认独立性局限；review.sample_ratio 提高到 0.15。两个入口（项目真实调用与历史渲染）都仅接受布尔 true 放行相同身份，未设置、false、字符串和整数均拒绝；不同身份仍可使用。抽样增加不构成消除相关误差的证据。

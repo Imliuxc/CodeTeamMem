@@ -259,3 +259,7 @@ V2 QA 恢复旧提示的“仅输出指定 JSON，不要解释”，明确顶层
 
 ## 2026-11-27：V2 构造预算
 所有 V2 阶段从 construction.yaml 的 budgets.stage2..stage5 读取总限额（300万/2000万/500万/3000万），再与 CLI --budget 取较小值。budgets.per_case 可逐阶段覆盖单题上限，未配置时等于阶段上限。Stage 4 生成与验真共享单题预算，Stage 5 同题全部条件共享单题预算；共同受总预算限制。冻结 config.yaml 执行策略不变，旧阶段编号限额不再用于 V2。
+
+
+## 2026-11-27：用户选择同模型
+生成与验真统一 deepseek-v4-1-flash-260910，same_model_limitation: true 显式承认独立性局限；review.sample_ratio 提高到 0.15。两个入口（项目真实调用与历史渲染）都仅接受布尔 true 放行相同身份，未设置、false、字符串和整数均拒绝；不同身份仍可使用。抽样增加不构成消除相关误差的证据。

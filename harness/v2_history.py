@@ -29,7 +29,7 @@ def required_events(project, case):
 def generate(project, generator, verifier, tokenizer, guard, *, guards=None):
     """Render each event independently; rejected generations never enter the stream."""
     gen_model, ver_model = getattr(generator,'model',None), getattr(verifier,'model',None)
-    if not gen_model or not ver_model or gen_model == ver_model:
+    if not gen_model or not ver_model or (gen_model == ver_model and project.config['models'].get('same_model_limitation') is not True):
         raise ValueError('generator and verifier must have distinct model identities')
     cfg = project.config['render']
     limit = cfg['max_gold_similarity']

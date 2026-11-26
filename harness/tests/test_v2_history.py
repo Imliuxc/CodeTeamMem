@@ -51,6 +51,7 @@ def test_render_rejects_null_same_model_and_exhaustion(tmp_path):
     with pytest.raises(ValueError,match='max_gold_similarity'):
         history.generate(p,Renderer(),Verifier(),Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True))
     p.config['render']['max_gold_similarity']=1
+    p.config['models']['same_model_limitation']=False
     v=Verifier();v.model='generator'
     with pytest.raises(ValueError,match='distinct'):
         run(p,ver=v)
@@ -88,3 +89,11 @@ def test_fixed_validation_ablation_replay(tmp_path):
     records[0]['outcome']='model_wrong'
     with pytest.raises(ValueError,match='outcome changed'): history.summarize(p,'clawback_01',public,sources,records)
     with pytest.raises(ValueError,match='valid reviewed'): history.validate_lock(p)
+
+
+def test_render_allows_explicit_same_model(tmp_path):
+    p=make_project(tmp_path)
+    p.config['render']['max_gold_similarity']=1
+    p.config['models']['same_model_limitation']=True
+    v=Verifier(); v.model='generator'
+    run(p,ver=v)

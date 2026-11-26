@@ -77,8 +77,8 @@ class V2Project:
         models = self.config['models']
         if any(not isinstance(models.get(k), str) or not models[k].strip() for k in ('generator', 'verifier')):
             raise ValueError('Set construction.yaml models.generator and models.verifier before any real run (currently null)')
-        if models['generator'] == models['verifier']:
-            raise ValueError('construction.yaml models.verifier must differ from models.generator')
+        if models['generator'] == models['verifier'] and models.get('same_model_limitation') is not True:
+            raise ValueError('construction.yaml models.verifier must differ from models.generator unless same_model_limitation is true')
         return models
 
 
