@@ -1,3 +1,9 @@
+## 2026-11-26：检索来源覆盖口径（I6）
+
+`source_score` 按同一 event 合并已验证的 Unicode 字符区间（左闭右开），重复片段只算一次；有空隙不算完整覆盖。带 `source_chars` 的片段采用 `render_event` 坐标，长度及切片文字必须完全一致；其他显式 start/end 使用原始 event.text 坐标。无坐标片段必须在渲染事件中唯一匹配；伪造坐标、歧义文字、未知来源或未出现在实际检索文本中的片段不计证据，记 unknown。来源表的 `evidence_spans: {fact_id: [start, end]}` 使用原始正文坐标；未声明细粒度跨度时，保守要求整条发言被覆盖，非法跨度不给该事实信用。跨 case 片段仅计 unrelated，不支持本题事实。
+
+顶层 supported_rate 分母仍是 acts.required_facts 的去重并集，明确标为 all_required_evidence；它不能解释成现行规则覆盖。两个独立子报告 current_rule、historical_process 只读取 seed 的 `retrieval_fact_sets[context]` 中同名事实 ID 列表，且必须是 required_facts 子集；未提供或声明无效则 status=unavailable、分母与比率为 null，空集比率也为 null。现有 seed 缺少这种权威分类，不能从措辞猜测，因此两个分类指标暂不可用。无 sources 的检索也标 unavailable。以上是可溯源的文字证据覆盖，不证明语义理解、记忆缺失或因果归因。
+
 ## 2026-11-26：判题隔离（I1）
 
 隐藏 pytest 与期望值只在宿主机控制目录内运行，候选模块由 JSON RPC 代理替代；候选函数仅在 workspace 容器执行，接收调用参数，返回 JSON 值或调用已登记的回调。隐藏测试、expected、控制目录不挂载到候选容器，宿主机不导入候选源码。公开 tests_base 仍在无隐藏材料的容器内运行。离线测试使用 mock Docker 验证边界与攻击失败，不代表已实测容器隔离。

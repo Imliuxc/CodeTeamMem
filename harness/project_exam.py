@@ -30,38 +30,87 @@ def retrieval_query(seed, ctx):
     return query
 
 
-def source_score(case, retrieved, public, provenance, required):
-    events = {e['event_id']:e for e in public}
-    labels = {s['event_id']:s for s in provenance}
-    covered, seen = set(), set()
+def source_score(case, retrieved, public, provenance, required, *, fact_sets=None):
+    """Verify Unicode character intervals; coverage is evidence, not semantic attribution.
+
+    Chunk adapters with source_chars use render_event coordinates; other explicit
+    spans use raw event text. Unlocated fragments require an unambiguous match.
+    """
+    from .memory_adapters.baselines import render_event
+    events = {e['event_id']: e for e in public}
+    labels = {s['event_id']: s for s in provenance}
+    covered, seen, intervals = set(), set(), {}
     unrelated = unknown = 0
     for unit in retrieved['sources'] or []:
-        key = unit.get('event_id')
-        text = unit.get('text','')
-        identity = (key,unit.get('start'),unit.get('end'),text)
+        key, text = unit.get('event_id'), unit.get('text', '')
+        identity = (key, unit.get('start'), unit.get('end'), unit.get('source_chars'), text)
         if identity in seen:
             continue
         seen.add(identity)
-        if key not in events or not text:
+        if key not in events or key not in labels or not isinstance(text, str) or not text or text not in retrieved['text']:
             unknown += 1
             continue
         event = events[key]
-        # Trace a partial chunk, but only credit a fact when its verified utterance survives.
-        from .memory_adapters.baselines import render_event
-        if text not in render_event(event) or text not in retrieved['text']:
-            unknown += 1
-            continue
+        raw, rendered = event['text'], render_event(event)
+        offset = len(rendered) - len(raw)
+        if 'start' in unit or 'end' in unit:
+            rendered_coordinates = 'source_chars' in unit
+            source = rendered if rendered_coordinates else raw
+            start, end = unit.get('start'), unit.get('end')
+            valid = (type(start) is int and type(end) is int and 0 <= start < end <= len(source)
+                     and source[start:end] == text
+                     and (not rendered_coordinates or unit['source_chars'] == len(source)))
+            if not valid:
+                unknown += 1
+                continue
+            if rendered_coordinates:
+                start, end = max(0, start - offset), max(0, end - offset)
+        else:
+            # Do not assign repeated text to an arbitrary occurrence.
+            start = rendered.find(text)
+            if start < 0 or rendered.find(text, start + 1) >= 0:
+                unknown += 1
+                continue
+            start, end = max(0, start - offset), max(0, start + len(text) - offset)
         if labels[key]['case_id'] != case:
             unrelated += 1
-        elif event['text'] in text:
-            covered.update(labels[key]['evidence'])
-    known = len(seen)-unknown
+        elif start < end:
+            intervals.setdefault(key, []).append((start, end))
+    for key, spans in intervals.items():
+        merged = []
+        for start, end in sorted(spans):
+            if merged and start <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+            else:
+                merged.append((start, end))
+        label, raw = labels[key], events[key]['text']
+        for fact in label['evidence']:
+            # Without finer authoritative annotation, the entire utterance is
+            # the conservative evidence span; malformed annotations get no credit.
+            target = label.get('evidence_spans', {}).get(fact, [0, len(raw)])
+            if (isinstance(target, (list, tuple)) and len(target) == 2
+                    and all(type(v) is int for v in target)
+                    and 0 <= target[0] < target[1] <= len(raw)
+                    and any(start <= target[0] and end >= target[1] for start, end in merged)):
+                covered.add(fact)
+    known = len(seen) - unknown
     available = retrieved['sources'] is not None and (bool(seen) or not retrieved['text'])
-    return dict(status='trace_available' if available else 'unavailable',
-                covered=sorted(covered & required) if available else None,
-                required=len(required), supported_rate=len(covered & required)/len(required) if available and required else None,
-                known_fragments=known, unknown_fragments=unknown if available else None,
-                unrelated_fragments=unrelated if available else None, unrelated_rate=unrelated/known if known else None)
+    def coverage(facts):
+        declared = isinstance(facts, (set, list, tuple)) and all(isinstance(f, str) for f in facts)
+        declared = declared and set(facts) <= required
+        facts = set(facts) if declared else set()
+        return dict(status='trace_available' if available and declared else 'unavailable',
+                    covered=sorted(covered & facts) if available and declared else None,
+                    required=len(facts) if declared else None,
+                    supported_rate=len(covered & facts) / len(facts) if available and declared and facts else None)
+    result = coverage(required)
+    result.update(known_fragments=known, unknown_fragments=unknown if available else None,
+                  unrelated_fragments=unrelated if available else None, unrelated_rate=unrelated / known if known else None)
+    groups = fact_sets if isinstance(fact_sets, dict) else {}
+    result['current_rule'] = coverage(groups.get('current_rule'))
+    result['historical_process'] = coverage(groups.get('historical_process'))
+    result['scope'] = 'all_required_evidence'
+    return result
 
 
 def pair_coverage(records, repeats):
@@ -126,7 +175,8 @@ def exam_case(project, case, frozen_adapter, public, sources, provider, tokenize
                     if not isinstance(result['text'],str):
                         raise EnvError('memory retrieval must return text')
                     save(folder/'retrieval.json',dict(query=query,**result))
-                    row['retrieval'] = source_score(case,result,public,sources,required)
+                    row['retrieval'] = source_score(case,result,public,sources,required,
+                        fact_sets=seed.get('retrieval_fact_sets', {}).get(ctx))
                     trial = guard.scope(project.config['execution']['trial_token_limit'])
                     calls = BudgetedCalls(provider,tokenizer,trial,project.config['stage1'],folder/'qa_calls.json')
                     row['qa'] = question(seed,ctx,result['text'],calls)
