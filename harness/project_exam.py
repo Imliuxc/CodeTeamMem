@@ -6,7 +6,7 @@ from .project import save
 from .project_coding import code_with_memory
 from .project_history import question
 from .run_qa_calibration import make_prompt
-from .run_stage3 import BudgetedCalls
+from .calls import BudgetedCalls
 from .stage1_errors import EnvError
 
 

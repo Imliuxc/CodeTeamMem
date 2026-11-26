@@ -17,7 +17,7 @@ from .project_coding import coding_calibration, paired_examples, prepare_case
 from .project_exam import exam_case
 from .project_history import generate, verify_case
 from .run_qa_calibration import calibrate_stage1, make_prompt, verify_stage1_report
-from .run_stage3 import BudgetedCalls
+from .calls import BudgetedCalls
 from .stage1_errors import EnvError, EvidenceInsufficient
 from . import stage1_design_review as design
 from .stage1_provider import OpenAIChatProvider, Utf8BoundTokenizer

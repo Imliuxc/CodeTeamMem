@@ -1,5 +1,4 @@
 """Small shared data/CLI helpers; no providers or network imports."""
-import argparse
 import json
 from pathlib import Path
 import yaml
@@ -16,30 +15,11 @@ def write(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + '\n')
 
 
-def selector(description):
-    p = argparse.ArgumentParser(description=description)
-    p.add_argument('--dataset', required=True, type=Path)
-    g = p.add_mutually_exclusive_group(required=True)
-    g.add_argument('--case')
-    g.add_argument('--all', action='store_true')
-    return p
+def save_stream(path, rows):
+    path.write_text(''.join(json.dumps(r, ensure_ascii=False)+'\n' for r in rows))
 
 
-def seed_paths(dataset):
-    """The deliberately empty recipe template is never a dataset case."""
-    return [p for p in sorted((Path(dataset)/'seeds').glob('*.yaml')) if p.name != 'seed_template.yaml']
+def load_stream(path):
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
-def seeds(args):
-    paths = seed_paths(args.dataset)
-    values = [read(p) for p in paths]
-    if args.case:
-        values = [s for s in values if s.get('id') == args.case]
-    if not values:
-        raise ValueError('No matching seed; templates are not datasets')
-    ids = [s['id'] for s in values]
-    if len(set(ids)) != len(ids):
-        raise ValueError('duplicate case id')
-    if any(not i or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for c in i) for i in ids):
-        raise ValueError('unsafe case id')
-    return values

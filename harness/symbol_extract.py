@@ -3,7 +3,7 @@ import ast
 import io
 import re
 import tokenize
-from .common import selector, seeds, write
+from .common import write
 
 
 def extract(source):
@@ -36,12 +36,3 @@ def clean_why(source):
             if not body: body.append(ast.Pass())
     return ast.unparse(ast.fix_missing_locations(tree)) + '\n'
 
-
-if __name__ == '__main__':
-    args = selector(__doc__).parse_args()
-    for seed in seeds(args):
-        base = args.dataset/'cases'/seed['id']
-        symbols = set()
-        for path in sorted((base/'repo').rglob('*.py')): symbols.update(extract(path.read_text()))
-        if not symbols: raise SystemExit('No Python source symbols')
-        write(base/'symbol_manifest.json', {'symbols': sorted(symbols)})

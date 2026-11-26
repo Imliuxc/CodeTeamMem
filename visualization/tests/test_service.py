@@ -15,7 +15,6 @@ from benchmark4.visualization.demo import fixture, generate
 from benchmark4.harness.act_stream_builder import ActStreamSession, build
 from benchmark4.harness.factory import Factory
 from benchmark4.harness.common import write
-from benchmark4.harness.merge_dataset_stream import save_stream
 
 
 @pytest.fixture
@@ -42,53 +41,8 @@ def finish(c,run):
         command(c,run,'step')
 
 
-def dataset(tmp_path):
-    root=tmp_path/'input'; (root/'seeds').mkdir(parents=True)
-    seed=fixture()
-    seed.update(scenario='task_handoff', dimension='cross_role_contract',code_mode='mode_2',difficulty='easy',
-        target_slot='technical_slot', alternatives=['technical alternative'], evolution=['E2','E4'],
-        history_evolution=[],history_overwrites=0,obstacles=['O1','O2','O3'],competing_rules=['one','two'],
-        fallback={'rule':'technical fallback','source':'public_document','reference':'fixture.md'},
-        gold={k:'fixture_'+k for k in ['rule','key_premise','scope_boundary','dead_end']},
-        external_profiles={k:{'default':{'available':True},'routes':[]} for k in ['T0_history','A_static','B_irrelevant','C_changed']})
-    (root/'seeds'/'fixture.yaml').write_text(yaml.safe_dump(seed,allow_unicode=True))
-    base=root/'cases'/seed['id']; base.mkdir(parents=True)
-    scores={'B0':dict.fromkeys('ABC',0),'B1':dict.fromkeys('ABC',0.5),'B2':dict.fromkeys('ABC',1)}
-    for name in ['qa_calibration','coding_calibration']: write(base/(name+'.json'),{'scores':scores})
-    write(base/'coding_evidence.json',{'positive':{'returncode':0},'negative':{'returncode':1},
-        'keyframes':[dict(name=n,tool_log='fixture',git_diff='fixture',pytest='fixture') for n in ['T0','T1']]})
-    write(base/'symbol_manifest.json',{'symbols':[]})
-    save_stream(base/'raw_stream.jsonl',build(seed,[],generate, [{'kind':'tool_log','after_turn':2,'text':'中'*5000}]))
-    write(base/'stream_verification.json',{'role_scores':dict.fromkeys(seed['roles'],0),'full_score':1})
-    write(base/'benchmark_records.json',[{'gold':seed['gold'],'extracted':seed['gold'],'qa_b2':1,'coding_b2':0.8,
-        'coding_b0_c':0.4,'coding_b1_c':0.2,'tokens':10,'communication_bytes':20}])
-    return root,seed
 
 
-def test_gates_single_round_and_completion(controller):
-    c=controller; run=c.command('create',demo_mode=True)['id']
-    command(c,run,'step')
-    assert case(c,run)['completed_stage']==1 and case(c,run)['gate']
-    with pytest.raises(Conflict): command(c,run,'step')
-    command(c,run,'approve')
-    assert case(c,run)['completed_stage']==1 and case(c,run)['status']=='READY'
-    command(c,run,'step');command(c,run,'approve')
-    command(c,run,'step')
-    state=case(c,run)
-    assert state['status']=='WAITING_STEP' and state['progress']['total_turns']==1
-    assert len(state['dialogue'])==1 and state['completed_stage']==2
-    assert '第二幕' not in json.dumps(c.store.view(run),ensure_ascii=False)
-    assert '第二幕' not in json.dumps(c.store.events(run),ensure_ascii=False)
-    command(c,run,'step')
-    assert case(c,run)['progress']['act']==2 and len(case(c,run)['dialogue'])==2
-    command(c,run,'step')
-    assert len(case(c,run)['dialogue'])==3
-    command(c,run,'step')
-    assert case(c,run)['status']=='LOCKED' and case(c,run)['gate']
-    command(c,run,'approve'); command(c,run,'step')
-    assert case(c,run)['status']=='COMPLETE' and not case(c,run)['gate']
-    assert all(r['source']=='mock' for r in case(c,run)['results'].values())
-    with pytest.raises(Conflict): command(c,run,'step')
 
 
 @pytest.mark.parametrize('stage',range(1,5))
@@ -139,60 +93,14 @@ def test_duplicate_commands_and_no_queue(controller):
         c.command('approve',run=run,expected_revision=0)
 
 
-def test_inflight_stage_is_queryable(controller,monkeypatch,tmp_path):
-    import benchmark4.visualization.control as module
-    root,seed=dataset(tmp_path);run=controller.command('create',dataset=str(root),case=seed['id'])['id']
-    entered,release=threading.Event(),threading.Event()
-    def slow(*args):
-        def work(stage):entered.set();assert release.wait(3);return True
-        return work
-    monkeypatch.setattr(module,'artifact_runner',slow)
-    thread=threading.Thread(target=lambda:command(controller,run,'step'));thread.start()
-    try:
-        assert entered.wait(3)
-        assert case(controller,run)['status']=='RUNNING'
-        assert case(controller,run)['active_stage']==1 and case(controller,run)['completed_stage']==0
-        with pytest.raises(Conflict):command(controller,run,'step')
-    finally:release.set();thread.join(3)
-    assert case(controller,run)['completed_stage']==1
 
 
-def test_artifact_replay_leaves_input_unchanged(controller,tmp_path):
-    c=controller;root,seed=dataset(tmp_path)
-    before={str(p.relative_to(root)):p.read_bytes() for p in root.rglob('*') if p.is_file()}
-    run=c.command('create',dataset=str(root),case=seed['id'])['id']
-    finish(c,run)
-    assert case(c,run)['status']=='COMPLETE' and c.store.view(run)['source']=='artifact'
-    assert case(c,run)['results']['4']['metrics']['denominator']==1
-    after={str(p.relative_to(root)):p.read_bytes() for p in root.rglob('*') if p.is_file()}
-    assert before==after
-    assert (c.store.root/'runs'/run/seed['id']/'benchmark_metrics.json').is_file()
-    evidence=[e for e in c.store.events(run) if e['kind']=='evidence_page']
-    assert len(evidence)>1 and all(len(e['payload']['text'].encode())<=4096 for e in evidence)
 
 
-def test_missing_artifacts_failed_not_zero(controller,tmp_path):
-    root,seed=dataset(tmp_path);(root/'cases'/seed['id']/'qa_calibration.json').unlink()
-    run=controller.command('create',dataset=str(root),case=seed['id'])['id'];command(controller,run,'step')
-    assert case(controller,run)['status']=='FAILED' and case(controller,run)['results']=={}
 
 
-def test_changed_future_artifact_fails_without_exposure(controller,tmp_path):
-    c=controller;root,seed=dataset(tmp_path);run=c.command('create',dataset=str(root),case=seed['id'])['id']
-    to_stream(c,run);command(c,run,'step')
-    p=root/'cases'/seed['id']/'raw_stream.jsonl';p.write_text(p.read_text()+'FUTURE_CHANGED_SECRET')
-    command(c,run,'step');assert case(c,run)['status']=='FAILED'
-    assert 'FUTURE_CHANGED_SECRET' not in json.dumps(c.store.view(run))
 
 
-def test_multi_case_requires_selection(controller,tmp_path):
-    root,seed=dataset(tmp_path);second=deepcopy(seed);second.update(id='second',target_slot='second_slot')
-    (root/'seeds'/'second.yaml').write_text(yaml.safe_dump(second))
-    run=controller.command('create',dataset=str(root),all_cases=True)['id']
-    with pytest.raises(ValueError,match='explicit'):
-        controller.command('step',run=run,expected_revision=0)
-    command(controller,run,'step',case=seed['id'])
-    assert controller.store.state(run,'second')['completed_stage']==0
 
 
 def test_events_pagination_and_private_config(controller):
@@ -244,3 +152,70 @@ def test_http_loopback_readonly_control_boundary(controller):
         with pytest.raises(HTTPError) as exc:req('/control',{'action':'step','run':run,'expected_revision':99})
         assert exc.value.code==409
     finally:server.shutdown();server.server_close();thread.join(3)
+
+
+def test_gates_single_round_and_completion(controller):
+    c=controller; run=c.command('create',demo_mode=True)['id']
+    command(c,run,'step')
+    assert case(c,run)['completed_stage']==1 and case(c,run)['gate']
+    with pytest.raises(Conflict): command(c,run,'step')
+    command(c,run,'approve')
+    assert case(c,run)['completed_stage']==1 and case(c,run)['status']=='READY'
+    command(c,run,'step');command(c,run,'approve')
+    command(c,run,'step')
+    state=case(c,run)
+    assert state['status']=='WAITING_STEP' and state['progress']['total_turns']==1
+    assert len(state['dialogue'])==1 and state['completed_stage']==2
+    assert '第二幕' not in json.dumps(c.store.view(run),ensure_ascii=False)
+    assert '第二幕' not in json.dumps(c.store.events(run),ensure_ascii=False)
+    command(c,run,'step')
+    assert case(c,run)['progress']['act']==2 and len(case(c,run)['dialogue'])==2
+    command(c,run,'step')
+    assert len(case(c,run)['dialogue'])==3
+    command(c,run,'step')
+    assert case(c,run)['status']=='LOCKED' and case(c,run)['gate']
+    command(c,run,'approve'); command(c,run,'step')
+    assert case(c,run)['status']=='COMPLETE' and not case(c,run)['gate']
+    assert all(r['source']=='mock' for r in case(c,run)['results'].values())
+    with pytest.raises(Conflict): command(c,run,'step')
+
+
+def test_demo_inflight_stage_is_queryable(controller,monkeypatch):
+    c=controller; run=c.command('create',demo_mode=True)['id']; to_stream(c,run)
+    entered,release=threading.Event(),threading.Event()
+    original=c.stream_step
+    def slow(*args):
+        entered.set(); assert release.wait(3)
+        return original(*args)
+    monkeypatch.setattr(c,'stream_step',slow)
+    thread=threading.Thread(target=lambda:command(c,run,'step'));thread.start()
+    try:
+        assert entered.wait(3)
+        assert case(c,run)['status']=='RUNNING'
+        assert case(c,run)['active_stage']==3 and case(c,run)['completed_stage']==2
+        with pytest.raises(Conflict):command(c,run,'step')
+    finally:release.set();thread.join(3)
+    assert not thread.is_alive() and case(c,run)['status']=='WAITING_STEP'
+
+
+def test_store_multi_case_requires_selection(controller):
+    from benchmark4.visualization.control import initial
+    seeds=[fixture(),dict(fixture(),id='second')]
+    run=controller.store.create('mock',dict(demo=True,fail_stage=None,seeds=seeds),
+                                {s['id']:initial() for s in seeds})
+    with pytest.raises(ValueError,match='explicit'):
+        controller.command('step',run=run,expected_revision=0)
+    command(controller,run,'step',case=seeds[0]['id'])
+    assert controller.store.state(run,'second')['completed_stage']==0
+
+
+def test_demo_missing_verification_fails_without_zero_result(controller,monkeypatch):
+    from benchmark4.visualization import demo
+    c=controller;run=c.command('create',demo_mode=True)['id'];to_stream(c,run)
+    def missing(seed):raise FileNotFoundError('missing verification evidence')
+    monkeypatch.setattr(demo,'verification',missing)
+    for _ in range(4):command(c,run,'step')
+    state=case(c,run)
+    assert state['status']=='FAILED' and state['completed_stage']==2
+    assert set(state['results'])=={'1','2'} and '3' not in state['results']
+    assert 'missing verification evidence' in state['error']

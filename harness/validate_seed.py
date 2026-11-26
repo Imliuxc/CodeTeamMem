@@ -1,5 +1,5 @@
 """Zero-token structural validation. Semantic claims still require calibration."""
-from .common import read, selector, seeds, seed_paths
+from .common import read
 from ..docker.external_world_service.app import check_profiles
 
 SCENARIOS = {'fe_be_coordination', 'feature_evolution', 'cross_role_debugging', 'task_handoff', 'agent_onboarding'}
@@ -133,10 +133,3 @@ def validate_dataset(items):
         slots.add(s.get('target_slot')); ids.add(s.get('id'))
     return errors
 
-
-if __name__ == '__main__':
-    args = selector(__doc__).parse_args()
-    selected = seeds(args)
-    errors = validate_dataset([read(p) for p in seed_paths(args.dataset)])
-    if errors: raise SystemExit('\n'.join(errors))
-    print(f'Validated {len(selected)} selected seeds; dataset slots checked')

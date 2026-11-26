@@ -1,7 +1,7 @@
 """Data-driven paired calibration; injected answerer/grader only."""
 import math
 from pathlib import Path
-from .common import read, selector, seeds, seed_paths
+from .common import read
 from .budget_guard import BudgetExceeded
 
 ANCHORS = ('B0','B1','B2')
@@ -261,36 +261,3 @@ def calibrate_stage1(seed, provider, tokenizer, guard, *, config=None, output=No
     finally:
         save()
 
-
-def main():
-    from .common import write
-    from .validate_seed import validate_dataset
-    from .budget_guard import BudgetGuard
-    from .stage1_provider import OpenAIChatProvider, Utf8BoundTokenizer
-    from .factory import Factory, Stage1Runner
-    p = selector(__doc__)
-    p.add_argument('--execute-stage1', action='store_true', help='explicitly permit real provider calls')
-    p.add_argument('--config', type=Path)
-    args = p.parse_args()
-    selected = seeds(args)
-    errors = validate_dataset([read(f) for f in seed_paths(args.dataset)])
-    if errors: raise SystemExit('\n'.join(errors))
-    config = stage1_config(args.config)
-    for seed in selected:
-        base = args.dataset/'cases'/seed['id']
-        if not args.execute_stage1:
-            result = read(base/'qa_calibration.json')
-            verify_stage1_report(seed, result, config=config)
-            print(seed['id'], 'Stage 1 artifact checked; no model called')
-            continue
-        path = base/'factory_state.json'
-        factory = Factory(read(path) if path.exists() else None, case_id=seed['id'])
-        guard = BudgetGuard(config['stage_token_limits']['1'], enabled=True,
-                            spent=factory.state.get('stage1_budget_accounted_tokens',0), input_cap=config['stage1']['max_input_tokens'])
-        runner = Stage1Runner(seed, guard, base/'qa_calibration.json', config=config, dataset_root=args.dataset)
-        try: factory.run_stage1(runner, infrastructure_retries=config['stage1']['infrastructure_retries'])
-        finally: write(path, factory.state)
-        print(seed['id'], factory.state['status'])
-
-
-if __name__ == '__main__': main()

@@ -65,12 +65,12 @@ def stage_inputs(project):
                              for pattern in ('diagnostics/*/records.jsonl','diagnostics/*/plan.json',
                                              'diagnostics/*/review.md','stage1_revision.json')
                              for p in project.out.glob(pattern) if p.is_file()},
-                standards={n:file_hash(ROOT/n) for n in ('SPEC.md','STAGE1.md','README.md')})
+                standards={n:file_hash(ROOT/n) for n in ('SPEC.md','DESIGN_V2.md','README.md')})
 
 
 def evidence_files(project):
     files = {}
-    for name in ('SPEC.md','STAGE1.md','README.md'):
+    for name in ('SPEC.md','DESIGN_V2.md','README.md'):
         files['standards/'+name] = ROOT/name
     for name in ('project_factory','run_qa_calibration','stage1_provider','validate_seed','project_coding'):
         files['harness/'+name+'.py'] = ROOT/'harness'/f'{name}.py'

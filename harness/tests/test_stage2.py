@@ -114,92 +114,6 @@ def test_bad_candidate_import_is_model_wrong_not_environment(session):
     assert result['outcome']=='model_wrong' and 'candidate' in result['reason']
 
 
-def test_calibration_27_fresh_mock_sandboxes(session):
-    seed,task,sandbox=session;created=[]
-    def fresh(c): created.append(c);return FakeSandbox(sandbox.repo)
-    report=calibrate_coding(seed,task,provider(['{"tool":"finish"}']*27),Utf8BoundTokenizer(),BudgetGuard(1000000,enabled=True),config(),fresh)
-    assert len(created)==27 and report['complete'] and not report['passed'] # B0 high must be rejected
-    assert all(v==1 for row in report['scores'].values() for v in row.values())
-
-
-def test_env_error_not_imputed_as_zero(session):
-    seed,task,sandbox=session
-    def unavailable(c): raise EnvError('fixture container unavailable')
-    with pytest.raises(EnvError):
-        calibrate_coding(seed,task,provider([]),Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),config(),unavailable)
-
-
-def ready_factory():
-    f=Factory(case_id='fixture');f.advance(1,lambda _:True);return f
-
-
-def test_stage2_two_business_failures_and_gate_lock():
-    f=ready_factory()
-    def bad(_): raise CalibrationFailed('fixture wrong')
-    with pytest.raises(ValueError,match='approve'): f.run_stage2(bad)
-    with pytest.raises(CalibrationFailed): f.run_stage2(bad,approve=True)
-    f=Factory(json.loads(json.dumps(f.state)))
-    with pytest.raises(CircuitOpen): f.run_stage2(bad,approve=True)
-    assert f.state['stage']==1 and f.state['attempts']['fixture']['2']['attempts']==2
-
-
-def test_stage2_infrastructure_two_retries_without_business_failures():
-    f=ready_factory();calls=[]
-    def unavailable(_): calls.append(1);raise EnvError('fixture 5xx')
-    with pytest.raises(CircuitOpen): f.run_stage2(unavailable,approve=True)
-    counter=f.state['attempts']['fixture']['2']
-    assert len(calls)==3 and counter['env_error']==3 and counter['attempts']==0
-    assert f.state['status']=='NEEDS_HUMAN' and f.state['failures']=={}
-
-
-def test_stage2_success_stops_before_stage3():
-    f=ready_factory();f.run_stage2(lambda _:True,approve=True)
-    assert f.state['stage']==2 and f.state['gate'] and f.state['status']=='GATE'
-
-
-def test_runner_disabled_cannot_open_transport(tmp_path,seed):
-    runner=CodingRunner(tmp_path,seed,BudgetGuard(1500000),config=config())
-    with pytest.raises(RuntimeError,match='opt-in'): runner(2)
-
-
-def test_judge_reads_tmpfs_xml_via_exec_and_preserves_pytest_output(tmp_path,monkeypatch):
-    import benchmark4.harness.coding_sandbox as module
-    sandbox=module.Sandbox(tmp_path,tmp_path/'profiles.yaml','A_static',workspace_image='mock',service_image='mock')
-    sandbox.stage=lambda *args:None
-    sandbox.checked=lambda args:{'returncode':0,'text':'created'}
-    calls=[]
-    xml='<testsuites><testsuite>'+''.join(f'<testcase classname="fixture" name="test_{i}"><failure message="expected baseline failure"/></testcase>' for i in range(3))+'</testsuite></testsuites>'
-    def fake(args,**kwargs):
-        calls.append(args)
-        if 'pytest' in args: return {'returncode':1,'text':'3 failed','truncated':False,'total_bytes':8}
-        if '/tmp/result.xml' in ' '.join(args): return {'returncode':0,'text':xml,'truncated':False,'total_bytes':len(xml)}
-        return {'returncode':0,'text':'','truncated':False,'total_bytes':0}
-    monkeypatch.setattr(module,'command',fake)
-    report=tmp_path/'negative.xml'
-    result=sandbox.judge(tmp_path,report=report,test_name='test_A.py')
-    assert result['collected']==result['failed']==3 and result['errors']==0
-    assert report.read_text()==xml
-    assert json.loads(report.with_suffix('.pytest.json').read_text())['returncode']==1
-    assert not any('cp' in args for args in calls)
-    assert any(args[:2]==['docker','exec'] and 'read_text' in ' '.join(args) for args in calls)
-
-
-def test_judge_missing_xml_keeps_raw_pytest_error_evidence(tmp_path,monkeypatch):
-    import benchmark4.harness.coding_sandbox as module
-    sandbox=module.Sandbox(tmp_path,tmp_path/'profiles.yaml','A_static',workspace_image='mock',service_image='mock')
-    sandbox.stage=lambda *args:None
-    sandbox.checked=lambda args:{'returncode':0,'text':'created'}
-    def fake(args,**kwargs):
-        if 'pytest' in args: return {'returncode':2,'text':'fixture collection error','truncated':False,'total_bytes':24}
-        if '/tmp/result.xml' in ' '.join(args): return {'returncode':1,'text':'FileNotFoundError','truncated':False,'total_bytes':17}
-        return {'returncode':0,'text':'','truncated':False,'total_bytes':0}
-    monkeypatch.setattr(module,'command',fake)
-    report=tmp_path/'missing.xml'
-    with pytest.raises(EnvError,match='XML read failed'): sandbox.judge(tmp_path,report=report)
-    assert json.loads(report.with_suffix('.pytest.json').read_text())['text']=='fixture collection error'
-    assert not report.exists()
-
-
 def test_responses_usage_cache_and_coding_log_are_preserved(session):
     from benchmark4.harness.stage1_provider import OpenAIResponsesProvider
     seed,task,sandbox=session
@@ -317,3 +231,82 @@ def test_action_docs_are_anchor_neutral_and_placeholder_only(session):
         assert h['workspace_root']=='/home/worker/workspace'
         h.pop('team_record')
     assert headers[0]==headers[1]==headers[2]
+
+
+def test_env_error_not_imputed_as_zero(session):
+    seed,task,sandbox=session
+    def unavailable(c): raise EnvError('fixture container unavailable')
+    with pytest.raises(EnvError):
+        calibrate_coding(seed,task,provider([]),Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),config(),unavailable)
+
+
+def ready_factory():
+    f=Factory(case_id='fixture');f.advance(1,lambda _:True);return f
+
+
+def test_stage2_two_business_failures_and_gate_lock():
+    f=ready_factory()
+    def bad(_): raise CalibrationFailed('fixture wrong')
+    with pytest.raises(ValueError,match='approve'): f.run_stage2(bad)
+    with pytest.raises(CalibrationFailed): f.run_stage2(bad,approve=True)
+    f=Factory(json.loads(json.dumps(f.state)))
+    with pytest.raises(CircuitOpen): f.run_stage2(bad,approve=True)
+    assert f.state['stage']==1 and f.state['attempts']['fixture']['2']['attempts']==2
+
+
+def test_stage2_infrastructure_two_retries_without_business_failures():
+    f=ready_factory();calls=[]
+    def unavailable(_): calls.append(1);raise EnvError('fixture 5xx')
+    with pytest.raises(CircuitOpen): f.run_stage2(unavailable,approve=True)
+    counter=f.state['attempts']['fixture']['2']
+    assert len(calls)==3 and counter['env_error']==3 and counter['attempts']==0
+    assert f.state['status']=='NEEDS_HUMAN' and f.state['failures']=={}
+
+
+def test_stage2_success_stops_before_stage3():
+    f=ready_factory();f.run_stage2(lambda _:True,approve=True)
+    assert f.state['stage']==2 and f.state['gate'] and f.state['status']=='GATE'
+
+
+def test_runner_disabled_cannot_open_transport(tmp_path,seed):
+    runner=CodingRunner(tmp_path,seed,BudgetGuard(1500000),config=config())
+    with pytest.raises(RuntimeError,match='opt-in'): runner(2)
+
+
+def test_judge_reads_tmpfs_xml_via_exec_and_preserves_pytest_output(tmp_path,monkeypatch):
+    import benchmark4.harness.coding_sandbox as module
+    sandbox=module.Sandbox(tmp_path,tmp_path/'profiles.yaml','A_static',workspace_image='mock',service_image='mock')
+    sandbox.stage=lambda *args:None
+    sandbox.checked=lambda args:{'returncode':0,'text':'created'}
+    calls=[]
+    xml='<testsuites><testsuite>'+''.join(f'<testcase classname="fixture" name="test_{i}"><failure message="expected baseline failure"/></testcase>' for i in range(3))+'</testsuite></testsuites>'
+    def fake(args,**kwargs):
+        calls.append(args)
+        if 'pytest' in args: return {'returncode':1,'text':'3 failed','truncated':False,'total_bytes':8}
+        if '/tmp/result.xml' in ' '.join(args): return {'returncode':0,'text':xml,'truncated':False,'total_bytes':len(xml)}
+        return {'returncode':0,'text':'','truncated':False,'total_bytes':0}
+    monkeypatch.setattr(module,'command',fake)
+    report=tmp_path/'negative.xml'
+    result=sandbox.judge(tmp_path,report=report,test_name='test_A.py')
+    assert result['collected']==result['failed']==3 and result['errors']==0
+    assert report.read_text()==xml
+    assert json.loads(report.with_suffix('.pytest.json').read_text())['returncode']==1
+    assert not any('cp' in args for args in calls)
+    assert any(args[:2]==['docker','exec'] and 'read_text' in ' '.join(args) for args in calls)
+
+
+def test_judge_missing_xml_keeps_raw_pytest_error_evidence(tmp_path,monkeypatch):
+    import benchmark4.harness.coding_sandbox as module
+    sandbox=module.Sandbox(tmp_path,tmp_path/'profiles.yaml','A_static',workspace_image='mock',service_image='mock')
+    sandbox.stage=lambda *args:None
+    sandbox.checked=lambda args:{'returncode':0,'text':'created'}
+    def fake(args,**kwargs):
+        if 'pytest' in args: return {'returncode':2,'text':'fixture collection error','truncated':False,'total_bytes':24}
+        if '/tmp/result.xml' in ' '.join(args): return {'returncode':1,'text':'FileNotFoundError','truncated':False,'total_bytes':17}
+        return {'returncode':0,'text':'','truncated':False,'total_bytes':0}
+    monkeypatch.setattr(module,'command',fake)
+    report=tmp_path/'missing.xml'
+    with pytest.raises(EnvError,match='XML read failed'): sandbox.judge(tmp_path,report=report)
+    assert json.loads(report.with_suffix('.pytest.json').read_text())['text']=='fixture collection error'
+    assert not report.exists()
+

@@ -10,12 +10,9 @@ from urllib.error import HTTPError
 
 from . import demo
 from .store import Store
-from ..harness.common import read, write, seeds
-from ..harness.factory import Factory, artifact_runner
+from ..harness.common import read, write
+from ..harness.factory import Factory
 from ..harness.act_stream_builder import ActStreamSession, interleave, verify
-from ..harness.merge_dataset_stream import load_stream, save_stream, merge
-from ..harness.run_memory_benchmark import summarize
-from ..harness.validate_seed import validate_dataset
 from ..harness.budget_guard import pages
 
 
@@ -50,15 +47,7 @@ class Controller:
             config = {'demo':True, 'fail_stage':fail_stage, 'seeds':selected}
             source = 'mock'
         else:
-            if fail_stage is not None: raise ValueError('failure injection is demo-only')
-            if not dataset or bool(case) == bool(all_cases): raise ValueError('dataset needs --case OR --all')
-            path = Path(dataset).resolve()
-            if path == self.store.root or self.store.root.is_relative_to(path):
-                raise ValueError('runtime directory must be outside the input dataset')
-            selected = seeds(argparse.Namespace(dataset=path, case=case, all=all_cases))
-            config = {'demo':False, 'dataset':str(path), 'seeds':selected,
-                      'all_seeds':[read(p) for p in sorted((path/'seeds').glob('*.yaml'))]}
-            source = 'artifact'
+            raise ValueError("single-case artifact replay retired; use factory --project")
         run = self.store.create(source, config, {s['id']:initial() for s in selected})
         return self.store.view(run)
 
@@ -113,22 +102,6 @@ class Controller:
                     return
             elif config['demo']:
                 state['results'][str(stage)] = {'source':'mock', 'summary':'离线技术夹具通过；不是模型测量结果。'}
-            elif stage in {1,2}:
-                if stage == 1:
-                    errors = validate_dataset(config['all_seeds'])
-                    if errors: raise ValueError('; '.join(errors))
-                artifact_runner(Path(config['dataset']), seed)(stage)
-                state['results'][str(stage)] = {'source':'artifact', 'summary':'已有产物结构与门槛校验通过；未独立重跑实验。'}
-            elif stage == 4:
-                base = Path(config['dataset'])/'cases'/case
-                metrics = summarize(read(base/'benchmark_records.json'))
-                output = self.store.root/'runs'/run/case
-                output.mkdir(parents=True, exist_ok=True)
-                # Use the verified frozen stream, not a potentially changed source file.
-                rows = state['_verified_stream']
-                save_stream(output/'merged_stream.jsonl', merge([dict(seed,status='LOCKED',stream=rows)]))
-                write(output/'benchmark_metrics.json', metrics)
-                state['results']['4'] = {'source':'artifact', 'summary':'已有记录指标汇总完成；非独立实测。', 'metrics':metrics}
             factory.advance(stage, lambda _: True, mode='supervised')
             state.update(completed_stage=stage, active_stage=None, gate=stage < 4,
                          status='COMPLETE' if stage == 4 else 'LOCKED' if stage == 3 else 'GATE')
@@ -147,27 +120,12 @@ class Controller:
 
     def stream_step(self, run, case, config, seed, state):
         rows, events, symbols = None, [], []
-        if not config['demo']:
-            base = Path(config['dataset'])/'cases'/case
-            # Hash before parsing, so changed future text is never surfaced on resume.
-            inputs = [base/'raw_stream.jsonl', base/'symbol_manifest.json', base/'stream_verification.json']
-            digest = hashlib.sha256(b'\0'.join(p.read_bytes() for p in inputs)).hexdigest()
-            if state['_input_hash'] and state['_input_hash'] != digest:
-                raise ValueError('Stage 3 artifacts changed; explicit retry must restart stage')
-            state['_input_hash'] = digest
-            rows = load_stream(inputs[0]); symbols = read(inputs[1])['symbols']
-            turns = [r for r in rows if r['kind'] == 'dialogue']
-            events = [r for r in rows if r['kind'] != 'dialogue']
         session = ActStreamSession(seed, symbols, snapshot=state['_session'])
         current_act = session.machine.act['id']
         visible = session.ledger.view(current_act)
         round_in_act = session.machine.turns + 1
         index = len(session.stream)
-        if config['demo']: generate = demo.generate
-        else:
-            def generate(view):
-                if index >= len(turns): raise ValueError('stream ended before exit condition')
-                return turns[index]
+        generate = demo.generate
         def emit_evidence(at_turn):
             for event in events:
                 if event.get('after_turn') != at_turn: continue
@@ -184,14 +142,7 @@ class Controller:
             'turn_in_act':round_in_act, 'turn':session.stream[-1], 'done':session.done})
         emit_evidence(index+1)
         if not session.done: return False
-        if config['demo']:
-            proof = demo.verification(seed)
-        else:
-            if len(session.stream) != len(turns): raise ValueError('extra dialogue after stream exit')
-            rebuilt = interleave(session.stream, events)
-            if rebuilt != rows: raise ValueError('stream sequence/evidence mismatch')
-            state['_verified_stream'] = rebuilt
-            proof = read(base/'stream_verification.json')
+        proof = demo.verification(seed)
         result = verify(session.stream, symbols, seed.get('banned_meta_words',[]), proof['role_scores'],proof['full_score'],seed['roles'])
         state['results']['3'] = {'source':'mock' if config['demo'] else 'artifact',
             'summary':'Mock 验真通过（合成分数）' if config['demo'] else '整段产物校验通过（使用已有盲测分数）', 'verification':result}

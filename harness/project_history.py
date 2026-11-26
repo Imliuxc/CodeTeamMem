@@ -7,7 +7,7 @@ from .common import read
 from .project import digest, save
 from .project_coding import code_with_memory
 from .run_qa_calibration import make_prompt, parse_exact
-from .run_stage3 import BudgetedCalls
+from .calls import BudgetedCalls
 from .stream_vocabulary import identifiers
 
 

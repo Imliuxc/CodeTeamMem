@@ -4,37 +4,6 @@ import re
 from .base import MemoryAdapter
 
 
-class LongContext(MemoryAdapter):
-    def __init__(self): self.events = []
-    def ingest(self, events): self.events.extend(deepcopy(list(events)))
-    def retrieve(self, query, limit=10): return deepcopy(self.events[-limit:]) if limit > 0 else []
-    def dump_memories(self): return deepcopy(self.events)
-
-
-class B0(LongContext):
-    def ingest(self, events): pass
-
-
-class B1(LongContext):
-    """Initialize with frozen earlier consensus; later history cannot overwrite it."""
-    def __init__(self, stale_events):
-        super().__init__()
-        self.events = deepcopy(list(stale_events))
-    def ingest(self, events): pass
-
-
-class B2(LongContext):
-    def retrieve(self, query, limit=None): return self.dump_memories()
-
-
-class NaiveRAG(LongContext):
-    def retrieve(self, query, limit=10):
-        terms = set(re.findall(r'\w+', query.casefold()))
-        ranked = sorted(enumerate(self.events), key=lambda p: (-len(terms & set(re.findall(r'\w+', p[1].get('text','').casefold()))), p[0]))
-        return deepcopy([e for _,e in ranked[:max(0,limit)]])
-
-
-# Real, dependency-free Memory baselines. Legacy controls above remain technical fixtures.
 def public_events(events):
     rows=[]
     for event in events:

@@ -79,25 +79,6 @@ def test_stream_prefix_and_failed_generation(tmp_path):
     assert 'prompt' not in v.query(rid,stream,'0')['fields']
 
 
-@pytest.mark.parametrize('damage',[None,'baseline','final','patch','unknown'])
-def test_verified_multi_file_multi_edit(tmp_path,damage):
-    case=tmp_path/'d/cases/c'; folder=case/'coding_trials/r/test'; base=tmp_path/'d/repo_base'
-    base.mkdir(parents=True)
-    for n in ('x','y'): (base/n).write_text('old\n')
-    save(case/'stage2_preparation.json',{'snapshots':{n:sha(b'old\n') for n in ('x','y')}})
-    save(folder/'candidate_hashes.json',{'x':sha(b'last\n'),'y':sha(b'middle\n')})
-    rows=[dict(raw_answer=json.dumps(dict(tool='write',arguments=dict(path=n,content=s))),
-               tool_result=dict(returncode=0,content='written')) for n,s in [('x','one\n'),('y','middle\n'),('x','last\n')]]
-    for turn,r in enumerate(rows,1): r['turn']=turn
-    total=patch('y','old\n','middle\n')+patch('x','old\n','last\n')
-    (folder/'candidate.patch').write_text(total)
-    if damage=='baseline': (base/'x').write_text('changed')
-    if damage=='final': save(folder/'candidate_hashes.json',{})
-    if damage=='patch': (folder/'candidate.patch').write_text(total[:-4])
-    if damage=='unknown': rows[1].pop('tool_result')
-    result=edit_evidence(rows[2],{'log':rows},folder,case,Reviews(tmp_path).safe)
-    if damage: assert 'patch' not in result
-    else: assert result['before']=='one\n' and result['after']=='last\n' and result['label']=='可验证重建'
 
 
 def test_write_trace_records_disk_and_sync_outcome(tmp_path):
@@ -145,3 +126,21 @@ def test_batch_picker_distinguishes_qa_pass_from_newer_preflight(tmp_path):
     assert runs[0]['preflight'] and 'stage1' not in runs[0]
     assert next(r for r in runs if 'stage1' in r)['stage1'] == {'a':'ok','b':'ok'}
     assert runs[-1]['stage1'] == {'a':'failed'}
+
+
+@pytest.mark.parametrize('damage',[None,'before','after','before_sha256','after_sha256'])
+def test_captured_multi_file_multi_edit(tmp_path,damage):
+    class Box:
+        def sync_file(self,name): pass
+    for name in ('x','y'): (tmp_path/name).write_text('old\n')
+    rows=[]
+    for name,text in [('x','one\n'),('y','middle\n'),('x','last\n')]:
+        row={};capture_write(row,tmp_path/name,name,text,Box());rows.append(row)
+    if damage: rows[2]['write_evidence'][damage]='tampered'
+    result=edit_evidence(rows[2],{'log':rows},tmp_path,tmp_path,Reviews(tmp_path).safe)
+    if damage: assert 'patch' not in result
+    else:
+        assert result['before']=='one\n' and result['after']=='last\n'
+        assert result['label']=='写入实采' and result['patch']==patch('x','one\n','last\n')
+    middle=edit_evidence(rows[1],{'log':rows},tmp_path,tmp_path,Reviews(tmp_path).safe)
+    assert middle['before']=='old\n' and middle['after']=='middle\n'

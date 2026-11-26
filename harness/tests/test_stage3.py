@@ -5,15 +5,33 @@ from pathlib import Path
 import hashlib
 import pytest
 from benchmark4.harness.act_stream_builder import ActStreamSession, ActExhausted, FactLedger, validate_turn
-from benchmark4.harness.run_stage3 import BudgetedCalls, verify_stream, qa_stream_prompt, load_events, run
 from benchmark4.harness.stage1_provider import Utf8BoundTokenizer
 from benchmark4.harness.budget_guard import BudgetGuard, BudgetExceeded
 from benchmark4.harness.common import read
+from benchmark4.harness.calls import BudgetedCalls
 from benchmark4.harness.stage1_errors import EnvError
 
-ROOT=Path(__file__).resolve().parents[2]/'datasets/refund_pilot'
-CASE='C01_refund_display_contract'
-BASE=ROOT/'cases'/CASE
+# Self-contained public observations; these are fixtures, not historical evidence.
+T0 = {'protocol': {'name':'receipt_v1','timing':'after_acceptance'},
+      'receipt_ref':None,'acceptance_ack':True,
+      'items':['E02','E03','S01','CH01','ACCEPTED','FAILED','UNKNOWN',200,False]}
+
+
+@pytest.fixture
+def timeline(seed):
+    seed = deepcopy(seed)
+    seed['acts'][0]['min_turns'] = 2
+    seed['facts'][1]['id'] = 'receipt_premise'
+    seed['facts'][1]['text'] = '核对当前回执。'
+    seed['acts'][1]['required_facts'] = ['receipt_premise']
+    seed['data_schema'] = {'receipt_ref':'reference','acceptance_ack':'ack'}
+    seed['external_profiles']['T0_history']['default'] = deepcopy(T0)
+    seed['external_profiles']['C_changed']['default'] = {
+        'protocol':{'name':'receipt_v2','timing':'on_request_registration'},'items':['REG03','REG04']}
+    from benchmark4.harness.act_stream_builder import t0_vocabulary
+    names,_ = t0_vocabulary(T0)
+    events = [{'act':2,'kind':'tool_log','text':json.dumps(T0), 'public_symbols':sorted(names)}]
+    return seed, events
 
 
 def test_speaker_act_bytes_and_copy(seed):
@@ -29,23 +47,6 @@ def test_speaker_act_bytes_and_copy(seed):
     assert FactLedger([{'id':'x','owner':'dev_backend','unlock_act':1}]).view(1,'pm_lead')==[]
 
 
-def test_real_events_before_act_and_no_private_metadata():
-    seed=read(ROOT/'seeds'/f'{CASE}.yaml');events=load_events(ROOT,read(BASE/'stage3_plan.json'))
-    s=ActStreamSession(seed,read(BASE/'symbol_manifest.json')['symbols'],events=events)
-    views=[]
-    def mock(view):
-        views.append(view)
-        return {'role':view['speaker'],'fact_ids':[view['facts'][-1]['id']],'text':'先按当前约定落实。'}
-    while not s.done:s.step(mock)
-    for view in views:
-        text=json.dumps(view,ensure_ascii=False)
-        if view['act']==1:
-            assert 'real Docker worker HTTP call' not in text and 'diff --git' not in text
-        if view['act']>=2:assert 'real Docker worker HTTP call' in text
-        if view['act']==3:assert 'diff --git a/refunds/service.py' in text
-        assert all('fact_ids' not in r for r in view['public_history'])
-        assert all(f['role']==view['speaker'] and f['unlock_act']<=view['act'] for f in view['facts'])
-    assert [r['kind'] for r in s.public_stream]==['dialogue','dialogue','tool_log','dialogue','dialogue','git_diff','dialogue','dialogue']
 
 
 @pytest.mark.parametrize('bad',['一句。二句。三句。四句。','1. 规则：先这样。','使用 `nonexistent`。',
@@ -96,10 +97,6 @@ def test_env_error_not_regenerated(seed):
     assert len(n)==1 and s.rejections==[]
 
 
-def test_event_integrity_hash_rejects(tmp_path):
-    p=tmp_path/'event.json';p.write_text('{}')
-    with pytest.raises(ValueError,match='hash changed'):
-        load_events(tmp_path,{'events':[{'act':1,'kind':'tool_log','path':'event.json','sha256':'wrong'}]})
 
 
 def harness_calls(provider,budget=200000):
@@ -107,116 +104,34 @@ def harness_calls(provider,budget=200000):
                          {'max_output_tokens':512,'prompt_overhead_tokens':64})
 
 
-def seed_and_chat():
-    seed=read(ROOT/'seeds'/f'{CASE}.yaml')
-    rows=[{'kind':'dialogue','role':r,'act':1,'text':'这个提议不采用。'} for r in seed['roles']]
-    rows.insert(0,{'kind':'tool_log','act':1,'text':'real public fixture event'})
-    return seed,rows
 
 
-def verifier_provider(seed, *, full_pattern=None, blind_override=None):
-    counts={}
-    def provider(prompt,*,max_output):
-        p=json.loads(prompt)
-        if 'statement' in p:answer='true'
-        else:
-            roles={r.get('role') for r in p['team_record'] if r['kind']=='dialogue'}
-            full=len(roles)==4
-            context='C' if p['current_snapshot']['protocol']['name']=='receipt_v2' else 'B' if 'ui_theme' in p['current_snapshot'] else 'A'
-            group='full' if full else next(iter(roles));key=(group,context)
-            n=counts.get(key,0);counts[key]=n+1
-            ok=(full_pattern or [True,True,False])[n%3] if full else False
-            if not full and blind_override==key:ok=True
-            answer=json.dumps(seed['qa']['expected'][context] if ok else {'exec_ids':[]})
-        return {'text':answer,'usage_tokens':10,'input_tokens':8,'output_tokens':2}
-    return provider
 
 
-def test_real_qa_chain_45_calls_thresholds_and_no_spoiler():
-    seed,rows=seed_and_chat();calls=harness_calls(verifier_provider(seed))
-    proof=verify_stream(seed,rows,[],calls,[{'id':'x','text':'提议被否决','pattern':'不采用'}])
-    assert proof['complete'] and proof['passed'] and len(proof['records'])==45
-    assert all(v==dict.fromkeys('ABC',0) for v in proof['blind_scores'].values())
-    assert proof['full_scores']==dict.fromkeys('ABC',2/3)
-    for r in calls.records:
-        p=json.loads(r['prompt'])
-        assert not any(k in p for k in ('expected','gold','anchor','context'))
-        if len({x.get('role') for x in p['team_record'] if x['kind']=='dialogue'})==1:
-            assert all(x['kind']=='dialogue' for x in p['team_record'])
-            assert len(p['team_record'])==1
-    assert calls.usage()['verification']['usage_tokens']==450
 
 
-@pytest.mark.parametrize('kind',['blind','full'])
-def test_threshold_violation_fails(kind):
-    seed,rows=seed_and_chat()
-    provider=verifier_provider(seed,full_pattern=[True,False,False] if kind=='full' else None,
-                                 blind_override=('pm_lead','C') if kind=='blind' else None)
-    proof=verify_stream(seed,rows,[],harness_calls(provider),[{'id':'x','text':'明确否决','pattern':'不采用'}])
-    assert proof['complete'] and not proof['passed'] and len(proof['records'])==45
 
 
-def test_single_full_round_requires_all_three_contexts_correct():
-    seed,rows=seed_and_chat()
-    proof=verify_stream(seed,rows,[],harness_calls(verifier_provider(seed,full_pattern=[True])),
-                        [{'id':'x','text':'明确否决','pattern':'不采用'}],full_repeats=1)
-    assert proof['passed'] and len(proof['records'])==39
-    assert proof['full_scores']==dict.fromkeys('ABC',1)
 
 
-def test_rejected_option_requires_explicit_denial(tmp_path):
-    seed,rows=seed_and_chat();calls=harness_calls(lambda *a,**kw:{'text':'false','usage_tokens':1})
-    out=tmp_path/'proof.json'
-    with pytest.raises(ValueError,match='not explicitly denied'):
-        verify_stream(seed,rows,[],calls,[{'id':'x','text':'明确否决'}],output=out)
-    assert not read(out)['passed'] and len(calls.records)==4
 
 
-def test_parse_error_in_denominator_and_env_error_aborts(tmp_path):
-    seed,rows=seed_and_chat()
-    proof=verify_stream(seed,rows,[],harness_calls(lambda *a,**kw:{'text':'broken','usage_tokens':1}),
-                        [{'id':'x','text':'明确否决','pattern':'不采用'}])
-    assert len(proof['records'])==45 and all(r['outcome']=='parse_error' for r in proof['records'])
-    assert not proof['passed']
-    def env(*a,**kw):raise EnvError('offline')
-    out=tmp_path/'proof.json'
-    with pytest.raises(EnvError):verify_stream(seed,rows,[],harness_calls(env),[{'id':'x','text':'否决','pattern':'不采用'}],output=out)
-    assert read(out)['complete'] is False and len(read(out)['records'])==1
 
 
 def test_shared_hard_budget_blocks_before_provider():
-    seed,rows=seed_and_chat();n=[]
+    n=[]
     def provider(*a,**kw):n.append(1);return {'text':'true','usage_tokens':1}
     calls=harness_calls(provider,budget=10)
     with pytest.raises(BudgetExceeded):calls.call({'text':'too long'},phase='generation')
     assert n==[]
 
 
-def test_mock_end_to_end_pending_review_and_frozen_hashes(tmp_path):
-    seed=read(ROOT/'seeds'/f'{CASE}.yaml');plan=read(BASE/'stage3_plan.json')
-    qa=verifier_provider(seed)
-    def provider(prompt,*,max_output):
-        p=json.loads(prompt)
-        if 'view' in p:
-            v=p['view'];text='按当前已说明的约定处理。'
-            return {'text':json.dumps({'role':v['speaker'],'fact_ids':[v['facts'][-1]['id']],'text':text}),
-                    'usage_tokens':10,'input_tokens':8,'output_tokens':2}
-        return qa(prompt,max_output=max_output)
-    hashes=read(BASE/'coding_calibration.json')['source_hashes']
-    original_factory=read(BASE/'factory_state.json')
-    out=tmp_path/'mock_run'
-    result=run(seed,ROOT,provider,Utf8BoundTokenizer(),BudgetGuard(200000,enabled=True),
-        plan=plan,qa_config={'max_output_tokens':512,'prompt_overhead_tokens':64},output=out)
-    assert result['status']=='GATE_3_REVIEW' and not result['locked'] and result['passed']
-    assert (out/'raw_stream.jsonl').exists() and read(out/'stream_verification.json')['complete']
-    assert all(hashlib.sha256(Path(p).read_bytes()).hexdigest()==h for p,h in hashes.items() if not Path(p).is_relative_to(Path(__file__).resolve().parents[1]))
-    assert read(BASE/'factory_state.json')==original_factory
 
 
-def test_t0_vocabulary_sources_exclude_future_profiles():
+def test_t0_vocabulary_sources_exclude_future_profiles(timeline):
     from benchmark4.harness.act_stream_builder import t0_vocabulary
-    seed=read(ROOT/'seeds'/f'{CASE}.yaml')
-    t0=read(ROOT/'artifacts'/CASE/'tool_log.json')['response']
+    seed=deepcopy(timeline[0])
+    t0=T0
     names,literals=t0_vocabulary(t0)
     assert {'receipt_ref','acceptance_ack','receipt_v1','after_acceptance','ACCEPTED','UNKNOWN','FAILED'}<=names
     assert {'E03','CH01','null','None','200'}<=names and literals==set()
@@ -227,10 +142,9 @@ def test_t0_vocabulary_sources_exclude_future_profiles():
     assert {'E03','CH01'}<=names  # quoted and plain data values share membership
 
 
-def test_schema_and_t0_union_follows_event_injection():
-    seed=read(ROOT/'seeds'/f'{CASE}.yaml');plan=read(BASE/'stage3_plan.json')
-    events=load_events(ROOT,plan)
-    ast=set(read(BASE/'symbol_manifest.json')['symbols']);base=ast|set(seed['data_schema'])
+def test_schema_and_t0_union_follows_event_injection(timeline):
+    seed,events=timeline
+    ast={'service'};base=ast|set(seed['data_schema'])
     assert 'receipt_ref' not in ast and 'receipt_ref' in base
     s=ActStreamSession(seed,base,events=events)
     assert 'receipt_v1' not in s.symbols
@@ -244,10 +158,10 @@ def test_schema_and_t0_union_follows_event_injection():
 @pytest.mark.parametrize('bad',['使用 `fabricated_snake_case`。','使用 fabricated_snake_case。',
     '切到 `receipt_v2`。','切到 receipt_v2。','使用 `on_request_registration`。',
     '使用 on_request_registration。','查询 `REG03`。','查询 REG03。'])
-def test_unobserved_symbols_still_regenerate(bad):
-    seed=read(ROOT/'seeds'/f'{CASE}.yaml')
-    symbols=set(read(BASE/'symbol_manifest.json')['symbols'])|set(seed['data_schema'])
-    s=ActStreamSession(seed,symbols,events=load_events(ROOT,read(BASE/'stage3_plan.json')))
+def test_unobserved_symbols_still_regenerate(bad,timeline):
+    seed=deepcopy(timeline[0])
+    symbols={'service'}|set(seed['data_schema'])
+    s=ActStreamSession(seed,symbols,events=timeline[1])
     def accept(v):return {'role':v['speaker'],'fact_ids':[v['facts'][-1]['id']],'text':'当前约定已确认。'}
     s.step(accept);s.step(accept);calls=[]
     def mock(v):
@@ -261,33 +175,13 @@ def test_unobserved_symbols_still_regenerate(bad):
     assert [r['kind'] for r in s.public_stream].count('tool_log')==1
 
 
-def test_same_vocabulary_used_by_generation_prompt_and_verification(tmp_path):
-    from benchmark4.harness.run_stage3 import generate_stream
-    seed=read(ROOT/'seeds'/f'{CASE}.yaml');plan=read(BASE/'stage3_plan.json')
-    events=load_events(ROOT,plan)
-    base=set(read(BASE/'symbol_manifest.json')['symbols'])|set(seed['data_schema'])
-    prompts=[]
-    def provider(prompt,*,max_output):
-        p=json.loads(prompt)
-        if 'view' not in p:return {'text':'true','usage_tokens':1}
-        prompts.append(p);v=p['view']
-        if v['act']==1:assert 'receipt_v1' not in p['allowed_symbols']
-        else:assert {'receipt_v1','receipt_ref','acceptance_ack'}<=set(p['allowed_symbols'])
-        assert not {'receipt_v2','on_request_registration','REG03'}&set(p['allowed_symbols'])
-        return {'text':json.dumps({'role':v['speaker'],'fact_ids':[v['facts'][-1]['id']],
-            'text':'核对 `receipt_ref` 和 `acceptance_ack`。' if v['act']==2 else '按当前约定处理。'}),'usage_tokens':1}
-    rows,rejections=generate_stream(seed,base,events,harness_calls(provider),plan)
-    assert len(prompts)==6 and rejections==[]
-    # The verifier reconstructs the same time-dependent whitelist from events.
-    proof=verify_stream(seed,rows,base,harness_calls(verifier_provider(seed)),[{'id':'x','text':'明确否决','pattern':'当前约定'}])
-    assert proof['passed'] and proof['symbol_reference_count']==4 and proof['unknown_symbol_count']==0
 
 
 @pytest.mark.parametrize('token',['E02','S01','CH01','null','None','True','False','true','false',
     'HTTP','JSON','ACCEPTED','FAILED','UNKNOWN','receipt_v1','after_acceptance','200'])
 def test_unified_quoted_and_plain_values(token):
     from benchmark4.harness.act_stream_builder import t0_vocabulary
-    names,_=t0_vocabulary(read(ROOT/'artifacts'/CASE/'tool_log.json')['response'])
+    names,_=t0_vocabulary(T0)
     validate_turn('核对 `'+token+'`。',names)
     validate_turn('核对 '+token+'。',names)
 
@@ -296,7 +190,7 @@ def test_all_json_scalars_and_real_paths():
     from benchmark4.harness.stream_vocabulary import scalar_tokens,file_tokens
     names=scalar_tokens({'nested':[None,False,True,2.5,200,'arbitrary-value']})
     assert {'nested','null','None','false','False','true','True','2.5','200','arbitrary-value'}<=names
-    files=read(BASE/'symbol_manifest.json')['files'];names.update(file_tokens(files))
+    files=['refunds/service.py'];names.update(file_tokens(files))
     validate_turn('请查看 `refunds/service.py`。',names)
     validate_turn('请查看 refunds/service.py。',names)
     for text in ['请查看 `invented/service.py`。','请查看 invented/service.py。']:
@@ -305,9 +199,9 @@ def test_all_json_scalars_and_real_paths():
 
 @pytest.mark.parametrize('token',['REG03','REG04','receipt_v2','on_request_registration'])
 @pytest.mark.parametrize('quoted',[True,False])
-def test_future_only_denied_even_if_accidentally_added_to_union(token,quoted):
+def test_future_only_denied_even_if_accidentally_added_to_union(token,quoted,timeline):
     from benchmark4.harness.stream_vocabulary import future_only
-    seed=read(ROOT/'seeds'/f'{CASE}.yaml')
+    seed=deepcopy(timeline[0])
     text='核对 '+('`'+token+'`' if quoted else token)+'。'
     with pytest.raises(ValueError,match=token):validate_turn(text,{token},denied=future_only(seed))
 
@@ -327,20 +221,6 @@ def test_retry_feedback_contains_actual_bad_output_rule_and_hit(seed,text,hit):
     assert len(seen)==2 and seen[1]!=seen[0] and len(s.rejections)==1
 
 
-def test_retry_feedback_reaches_actual_model_prompt():
-    from benchmark4.harness.run_stage3 import generate_stream
-    seed=read(ROOT/'seeds'/f'{CASE}.yaml');plan=read(BASE/'stage3_plan.json');seen=[]
-    def provider(prompt,*,max_output):
-        p=json.loads(prompt)
-        if 'view' not in p:return {'text':'true','usage_tokens':1}
-        seen.append(p);v=p['view']
-        text='使用 `fabricated_snake_case`。' if len(seen)==1 else '当前约定已确认。'
-        if len(seen)==2:
-            assert v['retry_feedback']['hits']==['fabricated_snake_case']
-            assert v['retry_feedback']['previous_output']['text']=='使用 `fabricated_snake_case`。'
-        return {'text':json.dumps({'role':v['speaker'],'fact_ids':[v['facts'][-1]['id']],'text':text}),'usage_tokens':1}
-    rows,rejections=generate_stream(seed,[],load_events(ROOT,plan),harness_calls(provider),plan)
-    assert len(rejections)==1 and len(seen)==7 and len([r for r in rows if r['kind']=='dialogue'])==6
 
 
 def test_fact_identifier_vocabulary_remains_speaker_private(seed):
@@ -349,3 +229,207 @@ def test_fact_identifier_vocabulary_remains_speaker_private(seed):
     s=ActStreamSession(seed,[])
     assert 'PRIVATE_BACKEND_ONLY' not in s.allowed_symbols()
     assert 'SECRET_FUTURE' not in s.allowed_symbols()
+
+
+def test_project_event_integrity_hash_rejects(tmp_path, seed):
+    from types import SimpleNamespace
+    from benchmark4.harness.project import save, digest
+    from benchmark4.harness.project_history import generate
+    project = SimpleNamespace(out=tmp_path, version='fixture',
+        spec={'schedule':[{'case_id':'case','act_id':1}]}, seeds={'case':seed},
+        recipes={'case':{'acts':{'1':{}}}})
+    preparations={'case':{}}
+    cached=dict(input=digest(['fixture',{},[],[]]),public=[{'text':'original'}],sources=[])
+    cached['checksum']=digest([cached['public'],cached['sources']])
+    cached['public'][0]['text']='tampered'
+    save(tmp_path/'acts/0001.json',cached)
+    with pytest.raises(ValueError,match='checkpoint changed'):
+        generate(project,None,preparations)
+
+
+def test_events_before_act_and_no_private_metadata(timeline):
+    seed,events=timeline
+    session=ActStreamSession(seed,[],events=events)
+    views=[]
+    def generate(view):
+        views.append(view)
+        return {'role':view['speaker'],'fact_ids':[view['facts'][-1]['id']], 'text':'已确认当前约定。'}
+    while not session.done: session.step(generate)
+    assert [r['kind'] for r in session.public_stream]==['dialogue','dialogue','tool_log','dialogue']
+    for view in views:
+        assert all('fact_ids' not in r for r in view['public_history'])
+        assert all(f['role']==view['speaker'] and f['unlock_act']<=view['act'] for f in view['facts'])
+        assert ('receipt_v1' in json.dumps(view)) == (view['act']==2)
+
+
+def test_retry_feedback_reaches_budgeted_model_prompt(seed):
+    session=ActStreamSession(seed,[]);seen=[]
+    def provider(prompt,*,max_output):
+        view=json.loads(prompt);seen.append(view)
+        if len(seen)==2:
+            assert view['retry_feedback']['hits']==['fabricated_snake_case']
+            assert view['retry_feedback']['previous_output']['text']=='使用 `fabricated_snake_case`。'
+        return {'text':json.dumps(dict(role=view['speaker'],fact_ids=['f1'],
+            text='使用 `fabricated_snake_case`。' if len(seen)==1 else '当前约定已确认。')), 'usage_tokens':1}
+    calls=harness_calls(provider)
+    session.step(lambda view:json.loads(calls.call(view,phase='generation')))
+    assert len(seen)==2 and len(session.rejections)==1 and len(session.stream)==1
+    assert len(calls.records)==2
+
+
+def test_same_vocabulary_used_by_session_and_verification(timeline):
+    from benchmark4.harness.act_stream_builder import verify
+    seed,events=timeline
+    session=ActStreamSession(seed,set(seed['data_schema']),events=events)
+    rows=[]
+    while not session.done:
+        view=session.view()
+        symbols=session.allowed_symbols()
+        assert ('receipt_v1' in symbols)==(view['act']==2)
+        assert not {'receipt_v2','REG03','on_request_registration'} & symbols
+        text='核对 `receipt_v1` 的 `receipt_ref`。' if view['act']==2 else '按当前约定处理。'
+        session.step(lambda v:dict(role=v['speaker'],fact_ids=[v['facts'][-1]['id']],text=text))
+    rows=deepcopy(session.public_stream)
+    turns=iter(session.stream)
+    for i,row in enumerate(rows):
+        if row['kind']=='dialogue': rows[i]=next(turns)
+    proof=verify(rows,set(seed['data_schema']),[],dict.fromkeys(seed['roles'],0),1,seed['roles'],seed=seed)
+    assert proof['passed'] and proof['symbol_alignment']==1
+    rows[-1]['text']='核对 `receipt_v2`。'
+    with pytest.raises(ValueError,match='receipt_v2'):
+        verify(rows,set(seed['data_schema']),[],dict.fromkeys(seed['roles'],0),1,seed['roles'],seed=seed)
+
+
+@pytest.fixture
+def verification_project(tmp_path,seed):
+    from types import SimpleNamespace
+    from benchmark4.harness.project import save
+    seed=deepcopy(seed)
+    seed.update(public_policy='fixture policy',data_schema={'id':'string'},qa={
+        'output_schema':{'result':'unique_string_list'},
+        'expected':{c:{'result':[c]} for c in 'ABC'},
+        'anchor_contexts':dict.fromkeys(('B0','B1','B2'),''),
+        'dialogues':{c:{'turn_1':'Question','turn_2':'Answer'} for c in 'ABC'}})
+    for ctx,key in zip('ABC',('A_static','B_irrelevant','C_changed')):
+        seed['external_profiles'][key]['default']={'ctx':ctx}
+    save(tmp_path/'repo_versions.json',{'fixture':'hash'})
+    return SimpleNamespace(out=tmp_path,seeds={'case':seed},
+        spec={'coding_spotcheck':{'case_id':'other'}},case_dir=lambda c:tmp_path/c)
+
+
+def verification_rows():
+    public=[dict(event_id='tool',kind='tool_log',role='gateway',text='public observation'),
+            dict(event_id='pm',kind='dialogue',role='pm_lead',text='约定已明确否决。'),
+            dict(event_id='dev',kind='dialogue',role='dev_backend',text='遵循最新约定。')]
+    return public,[dict(event_id=r['event_id'],case_id='case') for r in public]
+
+
+def verify_project(project,provider):
+    from benchmark4.harness.project_history import verify_case
+    public,sources=verification_rows()
+    calls=harness_calls(provider)
+    proof=verify_case(project,'case',public,sources,calls,None,None,None)
+    return proof,calls
+
+
+def project_verifier(*,bad_full_context=None,blind_pass=False):
+    def provider(prompt,*,max_output):
+        payload=json.loads(prompt)
+        roles={r['role'] for r in payload['team_record'] if r['kind']=='dialogue'}
+        ctx=payload['current_snapshot']['ctx']
+        full=len(roles)==2
+        good=(full and ctx!=bad_full_context) or (not full and blind_pass)
+        return {'text':json.dumps({'result':[ctx] if good else []}),'usage_tokens':1}
+    return provider
+
+
+def test_project_qa_chain_thresholds_and_no_spoiler(verification_project):
+    proof,calls=verify_project(verification_project,project_verifier())
+    assert proof['passed']
+    assert len(proof['records'])==len(proof['groups'])*3*3
+    for table in proof['groups'].values():
+        assert all(cell['passed'] and cell['denominator']==3 for cell in table.values())
+    for row,record in zip(calls.records,proof['records']):
+        payload=json.loads(row['prompt'])
+        assert not {'expected','gold','anchor','context'} & payload.keys()
+        roles={r['role'] for r in payload['team_record'] if r['kind']=='dialogue'}
+        assert len(roles)<=2
+        if record['group'].startswith('person/'):
+            person=record['group'].split('/',1)[1]
+            assert roles=={person}
+            assert len(payload['team_record'])==1
+            assert all(r['kind']=='dialogue' for r in payload['team_record'])
+    for group in ('person/pm_lead','person/dev_backend'):
+        assert all(r['outcome']=='model_wrong' for r in proof['records'] if r['group']==group)
+    assert calls.usage()['verification']['usage_tokens']==len(proof['records'])
+
+
+@pytest.mark.parametrize('kind',['blind','full'])
+def test_project_threshold_violation_fails(verification_project,kind):
+    proof,_=verify_project(verification_project,project_verifier(
+        bad_full_context='C' if kind=='full' else None,blind_pass=kind=='blind'))
+    assert not proof['passed']
+    group='full' if kind=='full' else 'others'
+    assert not proof['groups'][group]['C']['passed']
+
+
+@pytest.mark.parametrize('ctx',list('ABC'))
+def test_project_full_requires_every_context_correct(verification_project,ctx):
+    proof,_=verify_project(verification_project,project_verifier(bad_full_context=ctx))
+    assert not proof['passed'] and not proof['groups']['full'][ctx]['passed']
+    assert all(cell['passed'] for c,cell in proof['groups']['full'].items() if c!=ctx)
+
+
+def test_project_rejected_option_requires_explicit_denial():
+    from benchmark4.harness.project_history import expressed
+    seen=[]
+    def provider(prompt,*,max_output):
+        payload=json.loads(prompt);seen.append(payload)
+        assert payload['statement']=='明确否决旧提议'
+        return {'text':'true' if payload['message']=='不采用旧提议。' else 'false','usage_tokens':1}
+    calls=harness_calls(provider)
+    assert not expressed(calls,'明确否决旧提议','提议仍在讨论。')
+    assert expressed(calls,'明确否决旧提议','不采用旧提议。')
+    assert len(seen)==2
+
+
+def test_project_parse_error_denominator_and_env_abort(verification_project):
+    from benchmark4.harness.project_history import verify_case
+    proof,calls=verify_project(verification_project,lambda *a,**kw:{'text':'broken','usage_tokens':1})
+    assert not proof['passed']
+    assert all(row['outcome']=='parse_error' and row['raw_answer']=='broken' for row in proof['records'])
+    assert all(cell['denominator']==3 and cell['counts']=={'parse_error':3}
+               for table in proof['groups'].values() for cell in table.values())
+    count=[]
+    def env(*a,**kw):
+        count.append(1)
+        if len(count)==2: raise EnvError('offline')
+        return {'text':'broken','usage_tokens':1}
+    public,sources=verification_rows()
+    with pytest.raises(EnvError):
+        verify_case(verification_project,'case',public,sources,harness_calls(env),None,None,None)
+    saved=read(verification_project.case_dir('case')/'verification.json')
+    assert not saved['passed'] and len(saved['records'])==1 and len(count)==2
+    assert saved['records'][0]['raw_answer']=='broken'
+
+
+def test_project_generation_rejects_unexpressed_denial(tmp_path,seed):
+    from types import SimpleNamespace
+    from benchmark4.harness.project_history import generate
+    seed=deepcopy(seed)
+    seed['facts'][0]['text']='明确否决旧提议'
+    project=SimpleNamespace(out=tmp_path,version='fixture',seeds={'case':seed},
+        spec={'schedule':[{'case_id':'case','act_id':1}]},recipes={'case':{'acts':{'1':{
+            'actions':[dict(speaker='pm_lead',fact='f1',goal='明确否决旧提议')]}}}})
+    seen=[]
+    def provider(prompt,*,max_output):
+        payload=json.loads(prompt);seen.append(payload)
+        return dict(text='false' if 'statement' in payload else '提议仍在讨论。',usage_tokens=1)
+    with pytest.raises(ValueError,match='unresolved action'):
+        generate(project,harness_calls(provider),{'case':{}})
+    assert len(seen)==4
+    assert all(p['statement']=='明确否决旧提议' and p['message']=='提议仍在讨论。'
+               for p in seen if 'statement' in p)
+    assert 'retry' in seen[2]
+    assert not (tmp_path/'acts/0001.json').exists()
+    assert not (tmp_path/'public_stream.jsonl').exists()

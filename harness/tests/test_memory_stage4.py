@@ -5,7 +5,6 @@ import pytest
 from benchmark4.harness.common import read
 from benchmark4.harness.memory_adapters.baselines import LongContextConcatAdapter,NaiveChunkRAGAdapter
 from benchmark4.harness.memory_scoring import whitebox_score,paired_metrics,save_leaderboard
-from benchmark4.harness.run_memory_benchmark import evaluate_memories,verify_lock,frozen_anchors
 from benchmark4.harness.stage1_provider import Utf8BoundTokenizer
 from benchmark4.harness.budget_guard import BudgetGuard
 from benchmark4.harness.stage1_errors import EnvError
@@ -80,90 +79,123 @@ def test_environment_errors_not_failed_business_or_gap():
  with pytest.raises(ValueError):paired_metrics(rows+[rows[0]],anchors(),1)
 
 
-class MockProvider:
- model='deepseek-v4-1-flash-260910'
- def __init__(self):self.prompts=[]
- def __call__(self,prompt,*,max_output):
-  self.prompts.append(json.loads(prompt))
-  return {'text':'{"exec_ids":["E01","E02","E05"]}','usage_tokens':10,'input_tokens':8,'output_tokens':2,'cached_input_tokens':0}
 
 
-def test_full_offline_pairing_anchor_reuse_and_board(tmp_path):
- config=read(CONFIG);provider=MockProvider();contexts=[]
- def coding(seed,memory,context,provider,tokenizer,guard,output):
-  contexts.append(memory)
-  # Probe the actual shared model/budget seam with a Mock response.
-  guard.call(provider,'{"coding_probe":true}',tokenizer=tokenizer,max_output=32)
-  return {'outcome':'model_wrong' if context=='C' else 'pass','turns':1}
- adapters={'long_context':LongContextConcatAdapter(),'rag':NaiveChunkRAGAdapter(top_k=2)}
- out=tmp_path/'run'
- board=evaluate_memories(ROOT,CASE,adapters,provider,Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),
-  repeats=1,config=config,rubric=read(BASE/'whitebox_rubric.json'),output=out,coding_executor=coding)
- assert len(provider.prompts)==12  # six new QA+Coding pairs; zero anchor calls
- assert len(board['rows'])==2 and len(read(out/'qa_pass_coding_fail.json'))==2
- report=read(out/'report.json');assert report['complete'] and report['usage']['total_tokens']==120
- qa=[p for p in provider.prompts if 'team_record' in p]
- assert [p['team_record'] for p in qa]==contexts
- assert all('expected' not in p and 'gold' not in p for p in qa)
- assert board['anchors_reused']['qa']['B2']==dict.fromkeys('ABC',1)
- assert verify_lock(BASE)['status']=='LOCKED'
 
 
-def test_env_abort_saves_partial_board_and_frozen_config_enforced(tmp_path):
- def coding(*args):return {'outcome':'env_error','turns':0}
- config=read(CONFIG);provider=MockProvider()
- evaluate_memories(ROOT,CASE,{'long_context':LongContextConcatAdapter()},provider,Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),
-  repeats=1,config=config,rubric=read(BASE/'whitebox_rubric.json'),output=tmp_path/'env',coding_executor=coding)
- report=read(tmp_path/'env/report.json');assert not report['complete'] and len(provider.prompts)==1
- assert not read(tmp_path/'env/leaderboard.json')['rows'][0]['eligible']
- changed=deepcopy(config);changed['stage2']['temperature']=1
- with pytest.raises(ValueError,match='parameters'):
-  evaluate_memories(ROOT,CASE,{},provider,Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),repeats=1,config=changed,rubric=rubric(),output=tmp_path/'bad')
 
 
-def test_locked_snapshot_and_anchor_counts():
- lock=verify_lock(BASE);assert len(lock['stage2_frozen_hashes'])==21
- a=frozen_anchors(BASE);assert a['denominator_per_cell']==3 and a['coding']['B1']['A']==2/3
 
 
-def test_provider_failure_usage_unknown_not_zero(tmp_path):
- class Broken(MockProvider):
-  def __call__(self,*args,**kwargs):raise EnvError('offline provider failure')
- guard=BudgetGuard(100000,enabled=True)
- evaluate_memories(ROOT,CASE,{'lc':LongContextConcatAdapter()},Broken(),Utf8BoundTokenizer(),guard,
-  repeats=1,config=read(CONFIG),rubric=read(BASE/'whitebox_rubric.json'),output=tmp_path/'error',coding_executor=lambda *a:pytest.fail('must not start coding'))
- report=read(tmp_path/'error/report.json')
- assert report['usage']['total_tokens'] is None and report['usage']['known_tokens']==0
- assert report['usage']['unconfirmed_usage'] and report['budget_accounted_tokens']>0
- assert report['methods']['lc']['blackbox']['outcomes']['qa']['env_error']==1
+
+
+
+
+from benchmark4.harness.tests.test_project import project, ScriptedProvider, offline_workspace
+from benchmark4.harness.project_exam import exam_case
+from benchmark4.harness.calls import BudgetedCalls
+
+
+def test_project_pairing_uses_one_frozen_retrieval_for_both_tracks(project,tmp_path):
+    class Adapter(LongContextConcatAdapter):
+        def retrieve_with_sources(self,query):
+            self.events.append(dict(sequence=99,text='trial mutation',kind='dialogue'))
+            return super().retrieve_with_sources(query)
+    adapter=Adapter();adapter.ingest([dict(sequence=0,kind='dialogue',text='MEMORY_CONTEXT_UNIQUE')])
+    prompts=[];contexts=[]
+    def provider(prompt,*,max_output):
+        prompts.append(json.loads(prompt));return dict(text='{"result":{}}',usage_tokens=10)
+    def coding(p,case,ctx,memory,provider,tokenizer,guard,folder):
+        contexts.append(memory)
+        guard.call(provider,'{"coding_probe":true}',tokenizer=tokenizer,max_output=32)
+        return dict(outcome='pass',turns=1)
+    report=exam_case(project,'amount',adapter,[],[],provider,Utf8BoundTokenizer(),
+                     BudgetGuard(100000,enabled=True),tmp_path/'exam',1,coding=coding)
+    qa=[p for p in prompts if 'team_record' in p]
+    assert len(prompts)==6 and len(qa)==len(contexts)==3
+    assert [p['team_record'] for p in qa]==contexts
+    assert all('gold' not in p and 'expected' not in p for p in qa)
+    assert len(adapter.events)==1 and all(x.count('trial mutation')==1 for x in contexts)
+    assert report['complete'] and report['paired_denominator']==3
+    assert report['accounted_tokens']==60
+
+
+def test_project_env_abort_saves_partial_report(project,tmp_path):
+    adapter=LongContextConcatAdapter();adapter.ingest([])
+    calls=[]
+    def provider(prompt,*,max_output):
+        calls.append(prompt);return dict(text='{"result":{}}',usage_tokens=1)
+    report=exam_case(project,'amount',adapter,[],[],provider,Utf8BoundTokenizer(),
+        BudgetGuard(100000,enabled=True),tmp_path/'exam',1,
+        coding=lambda *a:dict(outcome='env_error',turns=0))
+    assert len(calls)==1 and not report['complete']
+    assert report['planned']==3 and report['paired_denominator']==0 and report['paired_gap'] is None
+    assert report['outcomes']['coding']=={'env_error':1}
+    assert read(tmp_path/'exam/report.json')==report
+    assert read(tmp_path/'exam/A_1/result.json')['coding']['outcome']=='env_error'
+
+
+def test_shared_provider_failure_usage_unknown_not_zero(tmp_path):
+    def broken(*args,**kwargs):raise EnvError('offline provider failure')
+    guard=BudgetGuard(100000,enabled=True)
+    calls=BudgetedCalls(broken,Utf8BoundTokenizer(),guard,
+                        dict(max_output_tokens=32,prompt_overhead_tokens=0),tmp_path/'calls.json')
+    with pytest.raises(EnvError): calls.call({'prompt':'test'},phase='verification')
+    usage=calls.usage()
+    assert usage['total_tokens'] is None and usage['known_tokens']==0
+    assert usage['verification']['unconfirmed_usage'] and guard.spent>0
+    saved=read(tmp_path/'calls.json')
+    assert saved['records'][0]['provider_called'] and saved['records'][0]['error']=='EnvError'
+    assert saved['budget_accounted_tokens']==guard.spent
 
 
 @pytest.mark.parametrize('judge_env_error',[False,True])
-def test_frozen_coding_bridge_uses_memory_and_cleans_without_docker(tmp_path,monkeypatch,judge_env_error):
- import benchmark4.harness.memory_coding as module
- closed=[];prompts=[]
- class FakeSandbox:
-  def __init__(self,repository,profile_config,profile,**kwargs):
-   self.repo=Path(repository);self.worker='ctm-offline-worker'
-   assert profile=='A_static' and kwargs['workspace_image'].startswith('sha256:')
-  def __enter__(self):return self
-  def __exit__(self,*args):self.close()
-  def close(self):closed.append(True)
-  def exec(self,args):return {'returncode':0,'text':''}
-  def judge(self,*args,**kwargs):
-   if judge_env_error:raise EnvError('mock judge unavailable')
-   return {'returncode':0,'collected':3,'failed':0,'skipped':0,'errors':0,'passed_tests':['one','two','three']}
- monkeypatch.setattr(module,'EvidenceSandbox',FakeSandbox)
- monkeypatch.setattr(module,'cleanup_probe',lambda prefix:{'prefix':prefix,'passed':True,'residue':{'container':[],'network':[],'volume':[]}})
- def provider(prompt,*,max_output):
-  prompts.append(prompt)
-  return {'text':'{"tool":"finish","arguments":{}}','usage_tokens':4}
- executor=module.FrozenCodingExecutor(ROOT,CASE)
- seed=read(ROOT/'seeds'/f'{CASE}.yaml')
- result=executor(seed,'MEMORY_CONTEXT_UNIQUE','A',provider,Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),tmp_path/'coding')
- assert result['outcome']==('env_error' if judge_env_error else 'pass')
- assert closed and result['cleanup']['passed']
- assert 'MEMORY_CONTEXT_UNIQUE' in prompts[0]
- assert seed['qa']['anchor_contexts'].get('MEMORY') is None
- assert (tmp_path/'coding/candidate.patch').exists()
- assert len(read(tmp_path/'coding/candidate_hashes.json'))==10
+def test_project_coding_memory_bridge_closes_workspace(project,tmp_path,monkeypatch,judge_env_error):
+    from contextlib import contextmanager
+    from benchmark4.harness import project_coding
+    closed=[];prompts=[]
+    @contextmanager
+    def boxes(*args,**kwargs):
+        with offline_workspace(*args,**kwargs) as box:
+            def judge(*a,**kw):
+                if judge_env_error: raise EnvError('mock judge unavailable')
+                return dict(returncode=0,skipped=0,failed=0,passed_tests=['one'],failed_tests=[])
+            box.judge=judge
+            try:yield box
+            finally:closed.append(True)
+    monkeypatch.setattr(project_coding,'workspace',boxes)
+    def provider(prompt,*,max_output):
+        prompts.append(prompt);return dict(text='{"tool":"finish","arguments":{}}',usage_tokens=4)
+    def invoke():
+        return project_coding.code_with_memory(project,'amount','A','MEMORY_CONTEXT_UNIQUE',provider,
+            Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),tmp_path/'coding')
+    if judge_env_error:
+        with pytest.raises(EnvError,match='mock judge unavailable'):invoke()
+        assert closed==[True] and 'MEMORY_CONTEXT_UNIQUE' in prompts[0]
+        assert project.seeds['amount']['qa']['anchor_contexts'].get('MEMORY') is None
+        assert not (tmp_path/'coding/coding.json').exists()
+        return
+    result=invoke()
+    assert result['outcome']==('env_error' if judge_env_error else 'pass')
+    assert closed==[True] and 'MEMORY_CONTEXT_UNIQUE' in prompts[0]
+    assert project.seeds['amount']['qa']['anchor_contexts'].get('MEMORY') is None
+    candidate=read(tmp_path/'coding/candidate.json')
+    assert set(candidate)==set(project.recipes['amount']['writable_paths'])
+    assert read(tmp_path/'coding/coding.json')==result
+
+
+def test_shared_usage_keeps_known_tokens_when_later_call_fails():
+    count=[]
+    def provider(*a,**kw):
+        count.append(1)
+        if len(count)==2:raise EnvError('offline')
+        return dict(text='true',usage_tokens=7)
+    calls=BudgetedCalls(provider,Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),
+                        dict(max_output_tokens=32,prompt_overhead_tokens=0))
+    assert calls.call({'a':1},phase='generation')=='true'
+    assert calls.usage()['total_tokens']==7 and calls.usage()['known_tokens']==7
+    with pytest.raises(EnvError):calls.call({'a':2},phase='verification')
+    usage=calls.usage()
+    assert usage['total_tokens'] is None and usage['known_tokens']==7
+    assert usage['generation']['usage_tokens']==7 and not usage['generation']['unconfirmed_usage']
+    assert usage['verification']['unconfirmed_usage'] and usage['budget_accounted_tokens']>7

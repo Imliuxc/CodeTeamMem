@@ -4,7 +4,7 @@ from .limits import INPUT_CAP,STALL_LIMIT,EXPLORATION_LIMIT,TRIAL_TOKEN_LIMIT,NO
 from pathlib import Path
 from .budget_guard import ProgressGuard, pages, BudgetExceeded
 from .run_qa_calibration import check, score, ANCHORS, CONTEXTS
-from .common import read, selector, seeds
+from .common import read
 
 
 class DockerRunner:
@@ -371,31 +371,3 @@ class CodingRunner:
             raise CalibrationFailed('Coding anchors failed','parse_error' if report['outcomes']['parse_error'] else 'model_wrong')
         return True
 
-
-def main():
-    p=selector(__doc__)
-    p.add_argument('--execute-coding',action='store_true',help='explicit real Coding opt-in, only after approval')
-    p.add_argument('--approve',action='store_true',help='approve Gate 1 to run Stage 2 calibration')
-    args = p.parse_args()
-    for seed in seeds(args):
-        base = args.dataset/'cases'/seed['id']
-        result = read(base/'stage2_preparation.json')
-        if not result['passed']: raise SystemExit('Stage 2 preparation failed')
-        if args.execute_coding:
-            from .factory import Factory
-            from .common import write
-            from .budget_guard import BudgetGuard
-            from .run_qa_calibration import stage1_config
-            config=stage1_config();state_path=base/'factory_state.json'
-            factory=Factory(read(state_path),case_id=seed['id'])
-            guard=BudgetGuard(config['stage_token_limits']['2'],enabled=True,
-                spent=factory.state.get('stage2_budget_accounted_tokens',0),input_cap=config['stage2']['max_input_tokens'])
-            runner=CodingRunner(args.dataset,seed,guard,config=config)
-            try: factory.run_stage2(runner,approve=args.approve)
-            finally: write(state_path,factory.state)
-            print(seed['id'],'stage 2',factory.state['status'])
-            continue
-        print(seed['id'],'READY_FOR_CODING_APPROVAL; no model called')
-
-
-if __name__ == '__main__': main()
