@@ -238,7 +238,7 @@ evolution_chain:
 contexts:
   A:  {}
   B:  {world_extra: {packaging: gift_box}}
-  C1: {invalidate: P_subsidy}
+  C1: {invalidate: P_subsidy, world: {carrier_bills: false}}
   C2: {world: {carrier_bills: false}}
 issue_template: return_settlement
 ```
@@ -281,6 +281,8 @@ issue_template: return_settlement
 | B | `world_extra` | 加一个内核根本不读的变量（无关扰动，E4），答案应不变 |
 | C1 | `invalidate: P_subsidy` | 让前提失效（E2）：补贴活动结束，basis 按公开回退规则改为实付，其余属性保持团队取值 |
 | C2 | `world: {carrier_bills: false}` | 改世界状态，没有前提失效；触发团队"停收时冻结老单照旧"这条规矩，检查 ignore_world / public_default / previous_version |
+
+本轮 C1 配方最小修改：原来只令 P_subsidy 失效（carrier_bills=true），现在同时设置 carrier_bills=false。公开回退仍只改变 basis=paid；冻结老单的含等于边界来自 QA，停收保留规则来自运维，任何单角色都不足以确定全部答案。C2 保留补贴有效且停收，专门区分原团队基数下的停收规则。此修改未改变内核、团队决策或公开回退。
 
 ### 2.5 项目配置：`datasets/refund_v2/project.yaml`
 
@@ -401,12 +403,12 @@ history:
         "tested_points": ["MP1", "MP2"]},
  "B":  {"world": {"subsidy_active": true,  "carrier_bills": true, "packaging": "gift_box"},
         "rule_state": {"basis": "store_list", "boundary": "le", "on_stop": "frozen_keep"}, "tested_points": ["MP1", "MP2"]},
- "C1": {"world": {"subsidy_active": false, "carrier_bills": true},
+ "C1": {"world": {"subsidy_active": false, "carrier_bills": false},
         "rule_state": {"basis": "paid", "boundary": "le", "on_stop": "frozen_keep"},
         "public_text_added": "无平台补贴时，追回基数按实付金额判断",
-        "tested_points": ["MP1", "MP2"]},
+        "tested_points": ["MP1", "MP2", "MP3"]},
  "C2": {"world": {"subsidy_active": true,  "carrier_bills": false},
-        "rule_state": {"basis": "store_list", "boundary": "le", "on_stop": "frozen_keep"}, "tested_points": ["MP3"]}}
+        "rule_state": {"basis": "store_list", "boundary": "le", "on_stop": "frozen_keep"}, "tested_points": ["MP1", "MP2", "MP3"]}}
 ```
 
 | 字段 | 含义 |
@@ -414,11 +416,13 @@ history:
 | `world` | 外部世界服务在这个情境下返回的状态（沿用现有 world profile 机制，T0_history / A / B / C 由编译器生成） |
 | `rule_state` | 这个情境下正确的属性取值。C1 中前提 P_subsidy 失效，只有它支撑的 `basis` 回退成 `paid`，`boundary` 仍是团队的 `le` |
 | `public_text_added` | 加进公开文档的回退规则 |
-| `tested_points` | 这个情境能考到哪些记忆点（MP3 只有在承运商停收时才看得出来，所以只在 C2 考） |
+| `tested_points` | 这个情境能考到哪些记忆点（MP3 只有在承运商停收时才看得出来，本轮在 C1 和 C2 考） |
 
 C1 的正确答案（实付 + 含等于）**既不等于团队原规矩，也不等于公开默认**。所以无论是"死记规矩"还是"没有记忆"都答不对，只有懂前提才能答对。
 
 C1 是前提失效，检查 `team_rule_ignore_premise`、`public_default`、所有 `previous_version`、`over_reaction`；C2 是世界状态触发团队规则，没有前提失效，检查 `ignore_world`、`public_default`、所有 `previous_version`。两类分别检查适用错解，`rule_state` 均输出完整对象。
+
+本轮 C1 同时停收，冻结老单按实付及含等于判断，新单免追回；`tested_points` 更新为 MP1、MP2、MP3。C2 的冻结老单也可辨识基数和边界，因此其标签同样允许 MP1、MP2、MP3。下文历史示意订单 R-5103 在本轮须为 frozen=true 才保持 expected=800。编译器的 per_context_single_role_insufficient 逐情境逐角色枚举可见值约束后的候选，记录反例，不以“没有 PM 批准”替代数值不足检查。
 
 ### 3.4 实例 `instances.json`：四批互不重叠的订单
 
@@ -441,7 +445,7 @@ C1 是前提失效，检查 `team_rule_ignore_premise`、`public_default`、所�
   "expected": 800, "points": ["MP2"],
   "wrong_answers": {"public_default": 0, "previous_version_v2": 0}},
  {"set": "qa", "id": "R-5103", "context": "C1",
-  "order": {"paid_cents": 10000, "store_list_cents": 12000, "settled_cents": 9000, "frozen": false},
+  "order": {"paid_cents": 10000, "store_list_cents": 12000, "settled_cents": 9000, "frozen": true},
   "expected": 800, "points": ["MP1", "MP2"],
   "wrong_answers": {"team_rule_ignore_premise": 0, "public_default": 0}},
  {"set": "qa", "id": "R-5104", "context": "C2",

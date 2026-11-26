@@ -54,7 +54,7 @@ def contexts(recipe, slot, line):
                 state.update({a: p['fallback'][a] for a in p['governs']})
                 texts.append(p['fallback_public_text'])
         tested = [mp for mp, p in line['memory_points'].items()
-                  if (p['attr'] == 'on_stop') == (not world['carrier_bills'])]
+                  if p['attr'] != 'on_stop' or not world['carrier_bills']]
         out[name] = dict(world=world, rule_state=state, tested_points=tested)
         if name.startswith('C'):
             out[name]['kind'] = context_kind(spec)

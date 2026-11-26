@@ -17,6 +17,6 @@ evolution_chain:
 contexts:
   A:  {}
   B:  {world_extra: {packaging: gift_box}}
-  C1: {kind: premise_invalidation, invalidate: P_subsidy}
+  C1: {kind: premise_invalidation, invalidate: P_subsidy, world: {carrier_bills: false}}
   C2: {kind: world_trigger, world: {carrier_bills: false}}
 issue_template: return_settlement

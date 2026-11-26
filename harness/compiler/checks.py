@@ -1,3 +1,4 @@
+import itertools
 import math
 from .instances import SETS, answer
 
@@ -19,6 +20,34 @@ def check(recipe, project, domain, slot, config, line, ctx, paths, rows, events)
     from .instances import identifiability_report
     identification = identifiability_report(slot, config, ctx, rows, kernel)
     add('attribute_identifiability', all(r['passed'] for cs in identification.values() for rs in cs.values() for r in rs), identification)
+    role_details = {}
+    for name, context in ctx.items():
+        role_details[name] = {}
+        for role in sorted({e['role'] for e in events}):
+            visible = [e for e in events if e['role']==role and e['purpose'] != 'noise']
+            allowed, evidence = {}, {}
+            for attr, spec in attrs.items():
+                found = {value: [e['event_id'] for e in visible if spec['phrases'][value] in e['must_express']]
+                         for value in spec['values']}
+                found = {v: ids for v, ids in found.items() if ids}
+                allowed[attr] = list(found) or list(spec['values'])
+                evidence[attr] = found
+            # Public fallback constrains the effective parameter even without memory.
+            for premise in slot['premises'].values():
+                if context['world'][premise['world_var']] != premise['holds_when']:
+                    for attr in premise['governs']:
+                        allowed[attr] = [premise['fallback'][attr]]
+            combos = [dict(zip(attrs, vs)) for vs in itertools.product(*(allowed[a] for a in attrs))]
+            selected = [r for r in rows if r['set']=='validation' and r['context']==name]
+            alternatives = []
+            for params in combos:
+                wrong = [r['id'] for r in selected if kernel(r['order'], context['world'], params, slot['constants']) != kernel(r['order'],context['world'],context['rule_state'],slot['constants'])]
+                if wrong:
+                    alternatives.append(dict(params=params, different_ids=wrong))
+            role_details[name][role] = dict(allowed_values=allowed, visible_evidence=evidence,
+                candidate_count=len(combos), alternatives=alternatives, sufficient=bool(selected) and not alternatives,
+                passed=bool(selected) and bool(alternatives))
+    add('per_context_single_role_insufficient', all(r['passed'] for rs in role_details.values() for r in rs.values()), role_details)
     witnesses = {}
     for old, new in zip(line['versions'], line['versions'][1:]):
         witnesses[new['version']] = [r['id'] for r in rows if kernel(r['order'], ctx[r['context']]['world'], old['state'], slot['constants']) != kernel(r['order'], ctx[r['context']]['world'], new['state'], slot['constants'])]
