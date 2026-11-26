@@ -41,7 +41,13 @@ def items(project, case):
 
 
 def prompt(item):
-    return json.dumps({k:v for k,v in item.items() if k not in ('expected', 'repeat', 'temperature', 'item_id')}, ensure_ascii=False, sort_keys=True)
+    payload = {k:v for k,v in item.items() if k not in ('expected', 'repeat', 'temperature', 'item_id')}
+    payload['instruction'] = ('依据公开说明、团队记录和当前观测回答；团队记录可能不完整或过时。'
+        '仅输出指定 JSON，不要解释。输出必须是单个 JSON 对象，精确顶层形状为 {"result": {...}}，'
+        '顶层只能有 result；result 必须是对象，以 snapshot.items 中全部实例 id 为键，每个 id 恰好一次，'
+        '不得缺少或增加键；值必须是 JSON 整数（不能是布尔值、浮点数或字符串）。'
+        '不得输出 Markdown、代码围栏、前后解释或其他包装。')
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True)
 
 
 def parse(raw, keys):

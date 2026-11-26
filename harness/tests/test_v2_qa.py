@@ -26,7 +26,7 @@ def test_validation_uses_all_contexts_and_role_facts(project):
     for r in rows:
         assert not history & r['expected'].keys()
         payload=json.loads(v2_qa.prompt(r))
-        assert set(payload)=={'context','regime','memory_text','public_policy','snapshot','question','output_schema'}
+        assert set(payload)=={'context','regime','memory_text','public_policy','snapshot','question','output_schema','instruction'}
         assert not {'expected','gold','hidden_tests','wrong_paths','item_id','repeat','temperature'} & payload.keys()
         hidden_ids={x['id'] for x in project.compiled['clawback_01']['instances'] if x['set'] in ('qa','hidden')}
         assert all(x not in v2_qa.prompt(r) for x in hidden_ids)
@@ -60,3 +60,20 @@ def test_raw_replay_and_budget(project):
 def test_candidate_ambiguity_is_unclassified(project):
     item=next(v2_qa.items(project,'clawback_01'))
     assert v2_qa.classify(project,'clawback_01',item,item['expected'])=={a:'unclassified' for a in project.inputs['clawback_01']['slot']['attributes']}
+
+
+def test_explicit_output_contract(project):
+    item = next(v2_qa.items(project, 'clawback_01'))
+    instruction = json.loads(v2_qa.prompt(item))['instruction']
+    for text in ('仅输出指定 JSON，不要解释', '{"result": {...}}', '全部实例 id', 'JSON 整数', '代码围栏'):
+        assert text in instruction
+    assert v2_qa.parse('{"result":{"x":1}}', {'x'}) == {'x':1}
+
+
+@pytest.mark.parametrize('raw', ['{"x":1}', '{"result":{"x":1},"extra":0}',
+    '```json\n{"result":{"x":1}}\n```', '{"wrapper":{"result":{"x":1}}}',
+    '{"result":{"x":true}}', '{"result":{"x":1.0}}', '{"result":{"x":"1"}}',
+    '{"result":{"x":1,"x":1}}', '{"result":{}}'])
+def test_contract_still_strict(raw):
+    with pytest.raises(ValueError):
+        v2_qa.parse(raw, {'x'})

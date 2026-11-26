@@ -60,3 +60,7 @@
 5. 本批仅离线 mock 验证；未执行真实模型、Docker、人工历史语义审阅或统计实测。生成与验真模型 ID 及 gold 相似度阈值仍需真实运行前配置。
 
 补充实现边界：Stage 4 的 no_memory 参照也作为负对照，阈值按 verify.no_memory_max 的 inverse_candidate_count_plus_margin 计算，candidate_count 取各属性候选数的笛卡尔积（与 Stage 3 代码探针一致）。drop_source 仅检查 decide 操作，使用编译出的 base/near-miss 情境；前提事件只检查 recipe.invalidate 指向的失效情境。同周后续事件也纳入 L2 提前泄漏检查。相似度使用 SequenceMatcher 全文比例，并把含完整 gold 片段的情况置为 1；最近上下文窗口为六条。项目噪声沿用编译器每 case 生成的事件，多 case 会各自带入噪声，未在此重定义编译规则。
+
+
+## 2026-11-27：Stage 2 输出契约修复
+V2 QA 恢复旧提示的“仅输出指定 JSON，不要解释”，明确顶层只能为 `{"result": {...}}`、全部实例 ID 和整数值，禁止解释与 Markdown。严格解析器不变，格式错误仍计入固定计划分母的失败，不能据此证明低能力。首轮原始记录保留，新指纹运行验证提示修复效果。
