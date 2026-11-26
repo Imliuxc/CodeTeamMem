@@ -104,7 +104,9 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
             if stage == 2:
                 failed_checks = {check for row in results.values()
                                  for check in row['value']['qa_gate']['failed_checks']}
-                if failed_checks == {'negative_control_evidence'}:
+                prior_high = any(share is not None and share > row['value']['prior_probe']['limit'][attr]
+                                 for row in results.values() for attr,share in row['value']['prior_probe']['team_value_share'].items())
+                if not prior_high and 'negative_control_evidence' in failed_checks and failed_checks <= {'negative_control_evidence','prior_probe'}:
                     raise EvidenceInsufficient('Negative-control parse errors cannot establish low ability; review evidence before rerunning QA')
                 review = v2_qa.review(project, reviewer=reviewer)
                 return all(row['passed'] for row in review['cases'].values())

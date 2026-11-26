@@ -6,7 +6,7 @@ import pytest
 import yaml
 
 from benchmark4.harness import v2_qa, v2_history, v2_exam
-from benchmark4.harness.compiler import ROOT
+from benchmark4.harness.compiler import ROOT, load_kernel
 from benchmark4.harness.budget_guard import BudgetGuard
 from benchmark4.harness.stage1_provider import Utf8BoundTokenizer
 from benchmark4.harness.memory_adapters.baselines import LongContextConcatAdapter, NaiveChunkRAGAdapter
@@ -51,6 +51,7 @@ def test_project_stage_one_to_five_offline(tmp_path):
     shutil.copytree(ROOT/'datasets/refund_v2', target,
                     ignore=shutil.ignore_patterns('cases', 'artifacts', '__pycache__'))
     config = yaml.safe_load((ROOT/'harness/construction.yaml').read_text())
+    config['stage2']['gate_scoring']='batch_exact'
     config['prior_probe']['runs'] = 2
     config['code_probe']['runs'] = 1
     config['qa']['repeats'] = 1
@@ -62,6 +63,7 @@ def test_project_stage_one_to_five_offline(tmp_path):
     project = V2Project(target/'project.yaml', construction=config_path)
     case = 'clawback_01'
     data = project.compiled[case]
+    prior_calls={}
     answers = {v2_qa.prompt(item): item for item in v2_qa.items(project, case)}
 
     class Provider:
@@ -71,6 +73,11 @@ def test_project_stage_one_to_five_offline(tmp_path):
                 item = answers[text]
                 correct = item['regime'] in ('full_facts', 'oracle_rule')
                 answer = {'result': {k: v if correct else v + 123 for k, v in item['expected'].items()}}
+                if item['regime']=='prior_probe':
+                    prior_calls[text]=prior_calls.get(text,0)+1
+                    slot=project.inputs[case]['slot']
+                    kernel=load_kernel(slot['_kernel_path'])
+                    answer={'result':{o['id']:kernel(o,item['snapshot']['world'],{**slot['public_default'], 'on_stop':'frozen_keep' if prior_calls[text]%2 else 'all_zero'},slot['constants']) for o in item['snapshot']['items']}}
             else:
                 envelope = json.loads(text)
                 if 'event' in envelope:

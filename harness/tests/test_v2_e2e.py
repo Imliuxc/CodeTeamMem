@@ -5,7 +5,7 @@ import shutil
 import pytest
 import yaml
 
-from benchmark4.harness.compiler import ROOT
+from benchmark4.harness.compiler import ROOT, load_kernel
 from benchmark4.harness import v2_qa
 from benchmark4.harness.stage1_design_review import CHECKS
 from benchmark4.harness.v2_project import V2Project
@@ -17,6 +17,7 @@ def test_compiled_project_stages_one_to_three(tmp_path):
     target=tmp_path/'refund_v2'
     shutil.copytree(ROOT/'datasets/refund_v2',target,ignore=shutil.ignore_patterns('cases','artifacts','__pycache__'))
     config=yaml.safe_load((ROOT/'harness/construction.yaml').read_text())
+    config['stage2']['gate_scoring']='batch_exact'
     config['prior_probe']['runs']=2
     config['code_probe']['runs']=1
     config['qa']['repeats']=1
@@ -28,12 +29,18 @@ def test_compiled_project_stages_one_to_three(tmp_path):
     assert check['stage']==1 and check['state']['stage']==1
     assert (project.compiled_dir(case)/'static_check.json').is_file()
     assert check['cases'][case]['neutrality']['passed']
+    prior_calls={}
     answers={v2_qa.prompt(item):item for item in v2_qa.items(project,case)}
     def provider(text, *, max_output):
         if text in answers:
             item=answers[text]
             correct=item['regime'] in ('full_facts','oracle_rule')
             answer={'result':{k:v if correct else v+123 for k,v in item['expected'].items()}}
+            if item['regime']=='prior_probe':
+                prior_calls[text]=prior_calls.get(text,0)+1
+                slot=project.inputs[case]['slot']
+                kernel=load_kernel(slot['_kernel_path'])
+                answer={'result':{o['id']:kernel(o,item['snapshot']['world'],{**slot['public_default'], 'on_stop':'frozen_keep' if prior_calls[text]%2 else 'all_zero'},slot['constants']) for o in item['snapshot']['items']}}
         else:
             envelope=json.loads(text)
             header=json.loads(envelope['input'][0]['content'])

@@ -146,7 +146,7 @@ def test_project_negative_control_pause_keeps_raw_and_never_retries(tmp_path):
     for _ in range(2):
         with pytest.raises(EvidenceInsufficient):run_project(p,'run',stage=2,provider=provider,reviewer=reviewer,budget=10000000,workers=1,approval=p.version)
     saved=read(p.case_dir('clawback_01')/'stage2_qa.json')
-    assert saved['qa_gate']['failed_checks']==['negative_control_evidence']
+    assert saved['qa_gate']['failed_checks']==['prior_probe','negative_control_evidence']
     assert len(provider.calls)==len(list(v2_qa.items(p,'clawback_01')))
     assert any(r['outcome']=='parse_error' and r['raw_answer']=='broken' for r in saved['records'])
     state=read(p.out/'state.json')
