@@ -1,3 +1,7 @@
+## 2026-11-26：判题隔离（I1）
+
+隐藏 pytest 与期望值只在宿主机控制目录内运行，候选模块由 JSON RPC 代理替代；候选函数仅在 workspace 容器执行，接收调用参数，返回 JSON 值或调用已登记的回调。隐藏测试、expected、控制目录不挂载到候选容器，宿主机不导入候选源码。公开 tests_base 仍在无隐藏材料的容器内运行。离线测试使用 mock Docker 验证边界与攻击失败，不代表已实测容器隔离。
+
 ## 2026-11-26：项目汇总完整性与固定权重（I4）
 
 项目分差预先规定为每 case 等权宏平均，分母来自计划 case × A/B/C × repeats 的唯一配对。只有 QA、Coding 都为 pass/model_wrong/parse_error 的记录可计分；环境错误、预算停止、缺失、重复或未知 cell 不作为业务失败补零，且阻止正式总体分差。summary 输出 complete/eligible/provisional、每 case/context 计划与实际覆盖及固定 case_weights；paired_gap 在任一 cell 不完整时为 null。provisional_paired_gap 仅在每个计划 case 都有可计分记录时给出暂定宏平均，否则为 null。此诊断不能当论文总体指标，不能解释为缺失的因果归因。

@@ -287,7 +287,7 @@ def test_judge_reads_tmpfs_xml_via_exec_and_preserves_pytest_output(tmp_path,mon
         return {'returncode':0,'text':'','truncated':False,'total_bytes':0}
     monkeypatch.setattr(module,'command',fake)
     report=tmp_path/'negative.xml'
-    result=sandbox.judge(tmp_path,report=report,test_name='test_A.py')
+    result=sandbox.judge(tmp_path,report=report,base=True)
     assert result['collected']==result['failed']==3 and result['errors']==0
     assert report.read_text()==xml
     assert json.loads(report.with_suffix('.pytest.json').read_text())['returncode']==1
@@ -306,6 +306,6 @@ def test_judge_missing_xml_keeps_raw_pytest_error_evidence(tmp_path,monkeypatch)
         return {'returncode':0,'text':'','truncated':False,'total_bytes':0}
     monkeypatch.setattr(module,'command',fake)
     report=tmp_path/'missing.xml'
-    with pytest.raises(EnvError,match='XML read failed'): sandbox.judge(tmp_path,report=report)
+    with pytest.raises(EnvError,match='XML read failed'): sandbox.judge(tmp_path,report=report,base=True)
     assert json.loads(report.with_suffix('.pytest.json').read_text())['text']=='fixture collection error'
     assert not report.exists()

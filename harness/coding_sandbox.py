@@ -1,6 +1,8 @@
 """Disposable Docker boundary. Only the repository enters the worker container."""
 import json
 import os
+import shutil
+import sys
 from pathlib import Path
 import subprocess
 import tempfile
@@ -106,16 +108,57 @@ class Sandbox:
     def sync_file(self, relative):
         self.stage(self.repo/relative,self.volume,relative)
 
+    def hidden_judge(self, tests, *, report=None, test_name=None):
+        # The control process sees tests but never imports workspace code.
+        # RPC proxies send only function arguments into the existing worker.
+        self.checked(['docker', 'inspect', self.worker])
+        with tempfile.TemporaryDirectory(prefix='ctm-judge-') as tmp:
+            control = Path(tmp)
+            shutil.copytree(tests, control/'tests')
+            shutil.copyfile(Path(__file__).with_name('judge_proxy.py'), control/'judge_proxy.py')
+            config = dict(worker=self.worker, snapshot=self.snapshot(), packages=sorted(
+                p.name for p in self.repo.iterdir() if p.is_dir() and (p/'__init__.py').exists()))
+            (control/'conftest.py').write_text('import judge_proxy\njudge_proxy.install('+repr(config)+')\n')
+            target = control/'tests'/test_name if test_name else control/'tests'
+            xml = control/'result.xml'
+            result = command(['env','PYTEST_DISABLE_PLUGIN_AUTOLOAD=1', 'PYTHONPATH='+str(control),
+                sys.executable, '-B', '-m', 'pytest', '-q', '-p', 'no:cacheprovider',
+                '--rootdir='+str(control), '--confcutdir='+str(control),
+                '--junitxml='+str(xml), str(target)], timeout=120)
+            if report is not None:
+                Path(report).with_suffix('.pytest.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
+            if not xml.is_file(): raise EnvError('judge XML read failed; pytest output: '+result['text'][-1200:])
+            xml_text=xml.read_text()
+            if report is not None: Path(report).write_text(xml_text)
+            return self.judge_result(result, xml_text)
+
+    @staticmethod
+    def judge_result(result, xml_text):
+        import xml.etree.ElementTree as ET
+        try: cases=ET.fromstring(xml_text).findall('.//testcase')
+        except ET.ParseError: raise EnvError('judge returned invalid XML; raw evidence saved') from None
+        result.update(collected=len(cases), failed=sum(c.find('failure') is not None for c in cases),
+                      errors=sum(c.find('error') is not None for c in cases),
+                      skipped=sum(c.find('skipped') is not None for c in cases))
+        if result['errors'] or not cases or result['returncode'] not in (0,1):
+            raise EnvError('judge collection/runtime infrastructure failure: '+result['text'][-1200:])
+        result['failed_tests'] = sorted(c.attrib.get('classname','')+'::'+c.attrib['name'] for c in cases
+            if c.find('failure') is not None)
+        result['passed_tests'] = sorted(c.attrib.get('classname','')+'::'+c.attrib['name'] for c in cases
+            if all(c.find(k) is None for k in ('failure','error','skipped')))
+        return result
+
     def judge(self, tests, *, report=None, base=False, test_name=None):
-        # Separate judge; hidden tests never enter worker. Authorized cp handles
+        if not base:
+            return self.hidden_judge(tests, report=report, test_name=test_name)
+        # Public tests contain no hidden answers. Authorized cp handles
         # TSD without rewriting/decrypting host files or mounting wrapped bytes.
         name = self.worker+'-judge'
         tests_volume=self.volume+'-tests'
         try:
-            self.stage(str(Path(tests).resolve())+'/.',tests_volume)
             self.checked(['docker','run','-d','--name',name,'--network',self.network,*self.limits(),
                 '--user',f'{os.getuid()}:{os.getgid()}',
-                '-v',f'{self.volume}:/home/worker/workspace:ro','-v',f'{tests_volume}:/judge:ro', '-w','/home/worker/workspace',
+                '-v',f'{self.volume}:/home/worker/workspace:ro', '-w','/home/worker/workspace',
                 '-e','PYTHONPATH=/home/worker/workspace','-e','WORLD_URL=http://world:8080/snapshot',
                 self.workspace_image,'sleep','infinity'])
             target='/home/worker/workspace/tests_base' if base else '/judge/'+test_name if test_name else '/judge'
@@ -131,19 +174,7 @@ class Sandbox:
                 raise EnvError('judge XML read failed; pytest output: '+result['text'][-1200:])
             xml_text=exported['text']
             if report is not None: Path(report).write_text(xml_text)
-            import xml.etree.ElementTree as ET
-            try: cases=ET.fromstring(xml_text).findall('.//testcase')
-            except ET.ParseError: raise EnvError('judge returned invalid XML; raw evidence saved') from None
-            result.update(collected=len(cases), failed=sum(c.find('failure') is not None for c in cases),
-                          errors=sum(c.find('error') is not None for c in cases),
-                          skipped=sum(c.find('skipped') is not None for c in cases))
-            if result['errors'] or not cases or result['returncode'] not in (0,1):
-                raise EnvError('judge collection/runtime infrastructure failure: '+result['text'][-1200:])
-            result['failed_tests'] = sorted(c.attrib.get('classname','')+'::'+c.attrib['name'] for c in cases
-                if c.find('failure') is not None)
-            result['passed_tests'] = sorted(c.attrib.get('classname','')+'::'+c.attrib['name'] for c in cases
-                if all(c.find(k) is None for k in ('failure','error','skipped')))
-            return result
+            return self.judge_result(result, xml_text)
         finally:
             command(['docker','rm','-f',name])
             command(['docker','volume','rm',tests_volume])
