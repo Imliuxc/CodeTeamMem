@@ -108,6 +108,8 @@ def fingerprint(project_path, construction=None, root=ROOT):
             files['repo_base/' + path.relative_to(domain / 'repo_base').as_posix()] = path
     for path in (root / 'harness').glob('*.py'):
         files['harness/' + path.name] = path
+    for path in (root / 'harness/memory_adapters').glob('*.py'):
+        files['harness/memory_adapters/' + path.name] = path
     files['execution.yaml'] = root / 'harness/config.yaml'
     for path in Path(__file__).parent.rglob('*'):
         if path.is_file() and '__pycache__' not in path.parts:

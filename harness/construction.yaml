@@ -49,3 +49,5 @@ contexts: {near_miss: {enabled: true}}
 discrimination: {min_headroom: 0.5, min_index: 0.2, strong_regime: oracle_evidence, weak_regime: single_role}
 pilot: {cases_per_difficulty: 2}
 coding: {min_fail_per_wrong_path: 2, oracle_rule_min: 0.6666666666666666}
+measurement:
+  bootstrap: {seed: 20261126, n_boot: 2000}
