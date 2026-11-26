@@ -58,3 +58,5 @@ budgets:
   stage4: 5000000
   stage5: 30000000
   per_case: {}  # Optional stage2..stage5 overrides; otherwise stage limit.
+
+stage2: {gate_scoring: per_instance} # PENDING USER CONFIRMATION

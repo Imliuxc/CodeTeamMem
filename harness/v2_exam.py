@@ -104,7 +104,8 @@ def qa_trial(project,case,context,memory,provider,tokenizer,guard):
         outcome='pass' if answer==expected else 'model_wrong'
     except (ValueError,TypeError): answer={};outcome='parse_error'
     points={p:all(answer.get(r['id'])==r['expected'] for r in rows if p in r['points']) for p in sorted({p for r in rows for p in r['points']})}
-    return dict(outcome=outcome,per_point=points,prompt=prompt,raw_answer=raw,usage_tokens=measured['usage_tokens'],instance_denominator=len(rows))
+    metrics=qa.diagnostics([dict(item={'expected':expected},answer=answer,outcome=outcome,points={r['id']:r['points'] for r in rows})])
+    return dict(metrics=metrics,outcome=outcome,per_point=points,prompt=prompt,raw_answer=raw,usage_tokens=measured['usage_tokens'],instance_denominator=len(rows))
 
 
 def coding_trial(project,case,context,memory,condition,provider,tokenizer,guard,output,sandbox_factory):
@@ -167,6 +168,16 @@ def summarize(project,records,systems):
         rng=random.Random(cfg['seed']); case_rates=[mean([r['coding_natural']['outcome']=='pass' for r in rows if r['case']==case]) for case in cases]
         samples=sorted(mean(rng.choices(case_rates,k=len(cases))) for _ in range(n))
         report=dict(rates=rates,denominator=len(rows),attribution={k:v/sum(shares.values()) for k,v in sorted(shares.items())},per_point=per_point,ci95_by_case={'coding_natural':[samples[int(.025*(n-1))],samples[int(.975*(n-1))]]},bootstrap=cfg)
+        measured=[r['qa_direct'].get('metrics') for r in rows]
+        if all(measured):
+            denom=sum(m['instance_denominator'] for m in measured)
+            mp={}
+            for m in measured:
+                for p, entry in m['per_memory_point'].items():
+                    target=mp.setdefault(p,dict(correct=0,denominator=0))
+                    for key in ('correct','denominator'): target[key]+=entry[key]
+            for entry in mp.values(): entry['accuracy']=entry['correct']/entry['denominator']
+            report['qa_diagnostics']=dict(per_instance=sum(m['instance_correct'] for m in measured)/denom,instance_denominator=denom,batch_exact=sum(m['counts']['pass'] for m in measured)/len(measured),per_memory_point=mp)
         (result['systems'] if regime.startswith('system:') else result['references'])[regime.removeprefix('system:')]=report
     for report in result['systems'].values():
         report['net_gain_coding']=report['rates']['coding_natural']-result['references']['no_memory']['rates']['coding_natural']

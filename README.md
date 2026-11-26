@@ -267,3 +267,8 @@ V2 QA 恢复旧提示的“仅输出指定 JSON，不要解释”，明确顶层
 
 ## 2026-11-27：Docker 显式后备地址池
 V2 project.yaml 可设 fallback_subnet_pool，必须为网络边界对齐的 IPv4 CIDR，前缀不大于 /28。refund_v2 设为 10.254.240.0/24；现有 workspace 传入 Sandbox，在默认池耗尽时按 /28 分配，遇重叠再尝试下一网段。检查时 Docker 网络清单未见该池重叠，不代表宿主所有外部路由无冲突；真实 preflight 单独验证。仅 harness 的 ctm- 前缀且无容器网络可清理，本次未删除任何网络。
+
+## 2026-11-27 Round 2 数据与诊断规则
+依据用户修复要求和 `/tmp/ctm_audit/diag_stage2.md`，旧 artifacts 原样保留，新编译版本应用以下规则：QA/Coding 输入包含 domain 字段释义；先验逐属性保留所有匹配组合，一致取值、ambiguous、no_match 分别计数，结构上不影响输出记 n/a 并排除该属性分母。team_value_share 和 classified_fraction 分母均为 classified+ambiguous+no_match；分类覆盖默认至少 0.7，缺证据不得解释成低先验。编译器在 validation/qa/hidden 自动补齐属性值对的区分实例，并逐情境逐角色检查公开回退、世界状态与角色事实是否已足够求解。
+Stage 2 双报整批 exact 与逐实例 micro、逐记忆点 micro；parse_error 的整批实例均错，多标签分别进入对应 MP 分母，空标签不进 MP。默认 gate_scoring=per_instance（长期确认待定，PENDING USER CONFIRMATION），原阈值保留。缺失运行证据拒绝完整门禁，环境错误单列；负对照格式错误按可能全对的上界防止虚假低分。报告给出分母和计数，数值匹配只表示行为相容，不推断模型内部原因。验证与 Stage 5 增补诊断，保留按题统计单位。
+Docker readiness 失败必须在清理自己创建的资源前记录 world 日志、容器状态/退出码、网络别名和端点；不检查或记录容器环境变量，不删除非本 harness 创建的资源。详情见 `harness/V2_NOTES.md` 和 compiler README。

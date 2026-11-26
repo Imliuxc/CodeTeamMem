@@ -61,6 +61,7 @@ def test_raw_replay_and_budget(project):
 def test_candidate_per_attribute(project):
     item=next(v2_qa.items(project,'clawback_01'))
     choice=v2_qa.classify(project,'clawback_01',item,item['expected'])
+    assert len(v2_qa.classify(project,'clawback_01',item,item['expected'],evidence=True)['matching_combos'])==2
     assert choice==dict(basis='store_list',boundary='le',on_stop='n/a')
     assert v2_qa.classify(project,'clawback_01',item,None)==dict(basis='no_match',boundary='no_match',on_stop='n/a')
     item['snapshot']['items']=[]
@@ -82,3 +83,12 @@ def test_explicit_output_contract(project):
 def test_contract_still_strict(raw):
     with pytest.raises(ValueError):
         v2_qa.parse(raw, {'x'})
+
+
+def test_micro_parse_errors_and_mp():
+    records=[dict(item={'expected':{'a':1,'b':2}},answer={'a':1,'b':0},outcome='model_wrong',points={'a':['MP1'],'b':['MP2']}),
+             dict(item={'expected':{'a':1,'b':2}},answer={'a':1},outcome='parse_error',points={'a':['MP1'],'b':['MP2']})]
+    result=v2_qa.diagnostics(records)
+    assert result['per_instance']==.25 and result['batch_exact']==0
+    assert result['per_memory_point']['MP1']['accuracy']==.5
+    assert result['instance_denominator']==4

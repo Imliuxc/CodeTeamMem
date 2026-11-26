@@ -76,3 +76,7 @@ V2 QA 恢复旧提示的“仅输出指定 JSON，不要解释”，明确顶层
 
 ## 2026-11-27：Docker 显式后备地址池
 V2 project.yaml 可设 fallback_subnet_pool，必须为网络边界对齐的 IPv4 CIDR，前缀不大于 /28。refund_v2 设为 10.254.240.0/24；现有 workspace 传入 Sandbox，在默认池耗尽时按 /28 分配，遇重叠再尝试下一网段。检查时 Docker 网络清单未见该池重叠，不代表宿主所有外部路由无冲突；真实 preflight 单独验证。仅 harness 的 ctm- 前缀且无容器网络可清理，本次未删除任何网络。
+
+## 2026-11-27 Round 2：可辨识先验与双计分
+本节替代旧版整组合 unclassified 与 Stage 2 整批默认口径。所有 QA 和 Coding header 携带 domain.entity_fields，仅释义、不加规则提示。先验枚举全部候选组合；逐属性所有匹配一致才分类，否则 ambiguous；无匹配（含格式错误）为 no_match。由候选宇宙确认不影响当前世界输出的属性为 n/a。每属性分母为 classified + ambiguous + no_match，排除并报告 n/a；team_value_share 仍比较固定团队值，不把公开 fallback 当团队记忆。classified_fraction 至少 prior_probe.min_classified_fraction（默认 0.7），否则证据不足不能通过低先验门禁。
+Stage 2 同时报告 batch_exact、逐实例 micro、逐 MP micro 与固定分母、调用结果分类；多标签实例进入各标签分母，空标签仅进入总体。parse_error 整次所有实例计错。stage2.gate_scoring 默认为 per_instance（PENDING USER CONFIRMATION），可选 batch_exact；阈值不变。本次用户已授权按该默认运行，但长期设计确认仍待定。负对照按相同计分单位把 parse_error 全部视为可能正确构造上界。verification/Stage 5 保留原门禁与按题主统计，并增补 QA micro/MP 诊断；同批实例不视为独立样本。

@@ -155,12 +155,17 @@ def summarize(project,case,public,sources,records):
     plan=list(verification_items(project,case,public,sources))
     if len(records)!=len(plan): raise ValueError('incomplete history verification')
     groups={}
+    diagnostic_groups={}
+    from .v2_qa import diagnostics
     for item,record in zip(plan,records):
         if digest(record['item'])!=digest(item): raise ValueError('history verification inputs changed')
         try: outcome='pass' if parse(record['raw_answer'],item['expected'])==item['expected'] else 'model_wrong'
         except (ValueError,TypeError): outcome='parse_error'
         if record['outcome']!=outcome: raise ValueError('history verification outcome changed')
         groups.setdefault(item['name'],[]).append(outcome)
+        answer={} if outcome=='parse_error' else parse(record['raw_answer'],item['expected'])
+        points={r['id']:r['points'] for r in project.compiled[case]['instances'] if r['set']=='validation' and r['context']==item['context']}
+        diagnostic_groups.setdefault(item['name'],[]).append(dict(item=item,answer=answer,outcome=outcome,points=points))
     cfg=project.config
     ablations=[]
     for name,outcomes in groups.items():
@@ -172,7 +177,7 @@ def summarize(project,case,public,sources,records):
             threshold=(1/math.prod(len(a['values']) for a in project.inputs[case]['slot']['attributes'].values())+setting['margin']) if isinstance(setting,dict) else setting
         # Parse errors count as failures, but cannot establish a negative control.
         passed=(rate+outcomes.count('parse_error')/len(outcomes)<=threshold if negative else rate>=threshold)
-        row=dict(name=name,expect='low' if negative else 'high',accuracy=rate,threshold=threshold,passed=passed,denominator=len(outcomes),parse_errors=outcomes.count('parse_error'))
+        row=dict(metrics=diagnostics(diagnostic_groups[name]),name=name,expect='low' if negative else 'high',accuracy=rate,threshold=threshold,passed=passed,denominator=len(outcomes),parse_errors=outcomes.count('parse_error'))
         if name.startswith('drop_source:'):
             version=next(i['previous_version'] for i in plan if i['name']==name)
             row.update(expect='answers_match:'+version,match_rate=rate)

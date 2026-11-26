@@ -58,7 +58,7 @@ def parse(raw, keys):
     return answer
 
 
-def classify(project, case, item, answer):
+def classify(project, case, item, answer, *, evidence=False):
     slot = project.inputs[case]['slot']
     kernel = load_kernel(slot['_kernel_path'])
     attrs = slot['attributes']
@@ -67,17 +67,35 @@ def classify(project, case, item, answer):
         params = dict(zip(attrs,values))
         expected = {o['id']:kernel(o,item['snapshot']['world'],params,slot['constants']) for o in item['snapshot']['items']}
         if expected == answer: matches.append(params)
-    from .compiler.instances import candidates
-    pool = list(candidates(slot, project.config))
-    combos = [dict(zip(attrs, values)) for values in itertools.product(*(v['values'] for v in attrs.values()))]
+    from .compiler.instances import identifiability_requirements
+    requirements=list(identifiability_requirements(slot, project.config, project.compiled[case]['contexts'][item['context']], kernel))
     result = {}
     for attr, spec in attrs.items():
-        active = any(kernel(o, item['snapshot']['world'], {**combo, attr: value}, slot['constants']) !=
-                     kernel(o, item['snapshot']['world'], combo, slot['constants'])
-                     for combo in combos for value in spec['values'] for o in pool)
+        active = any(r['attribute']==attr and r['active'] for r in requirements)
         values = {m[attr] for m in matches}
         result[attr] = 'n/a' if not active else ('no_match' if not matches else next(iter(values)) if len(values)==1 else 'ambiguous')
-    return result
+    return dict(attributes=result, matching_combos=matches) if evidence else result
+
+
+def diagnostics(rows):
+    # rows carry fixed expected maps, strict parsed answers and instance MP labels.
+    total = correct = 0
+    points = {}
+    counts = {k:0 for k in ('pass','model_wrong','parse_error')}
+    for r in rows:
+        counts[r['outcome']] += 1
+        for key, value in r['item']['expected'].items():
+            ok = r['outcome'] != 'parse_error' and r['answer'].get(key) == value
+            total += 1
+            correct += ok
+            for point in r.get('points', {}).get(key, []):
+                entry = points.setdefault(point, dict(correct=0, denominator=0))
+                entry['correct'] += ok
+                entry['denominator'] += 1
+    for entry in points.values(): entry['accuracy'] = entry['correct']/entry['denominator']
+    return dict(counts=counts, instance_correct=correct, instance_denominator=total,
+                per_instance=correct/total if total else None,
+                batch_exact=counts['pass']/len(rows) if rows else None, batch_denominator=len(rows), per_memory_point=points)
 
 
 def summarize(project, case, records):
@@ -93,12 +111,15 @@ def summarize(project, case, records):
         except (ValueError,TypeError):
             outcome, answer = 'parse_error', None
         if row.get('outcome') != outcome: raise ValueError('QA outcome evidence changed')
-        replayed.append(dict(item=item, outcome=outcome, choice=classify(project,case,item,answer) if item['regime']=='prior_probe' else None))
+        replayed.append(dict(item=item, outcome=outcome, answer=answer or {}, points={r['id']:r['points'] for r in project.compiled[case]['instances'] if r['set']=='validation' and r['context']==item['context']}, choice=classify(project,case,item,answer) if item['regime']=='prior_probe' else None))
     regimes = list(dict.fromkeys(r['item']['regime'] for r in replayed))
-    def accuracy(rows): return sum(r['outcome']=='pass' for r in rows)/len(rows)
-    rates = {a:accuracy([r for r in replayed if r['item']['regime']==a]) for a in regimes}
+    scoring = project.config.get('stage2', {}).get('gate_scoring', 'per_instance')
+    if scoring not in ('per_instance','batch_exact'): raise ValueError('invalid stage2.gate_scoring')
+    metrics = {a:diagnostics([r for r in replayed if r['item']['regime']==a]) for a in regimes}
+    rates = {a:m[scoring] for a,m in metrics.items()}
     contexts = project.compiled[case]['contexts']
-    per_context = {c:{a:accuracy([r for r in replayed if r['item']['context']==c and r['item']['regime']==a]) for a in regimes} for c in contexts}
+    context_metrics = {c:{a:diagnostics([r for r in replayed if r['item']['context']==c and r['item']['regime']==a]) for a in regimes} for c in contexts}
+    per_context = {c:{a:m[scoring] for a,m in ms.items()} for c,ms in context_metrics.items()}
     cfg, slot = project.config, project.inputs[case]['slot']
     probe = [r for r in replayed if r['item']['regime']=='prior_probe']
     counts = {a:{v:sum(r['choice'][a]==v for r in probe) for v in [*spec['values'],'n/a','ambiguous','no_match']} for a,spec in slot['attributes'].items()}
@@ -118,13 +139,17 @@ def summarize(project, case, records):
                   oracle_rule=rates['oracle_rule']>=cfg['verify']['oracle_rule_min'],
                   headroom=headroom>=cfg['discrimination']['min_headroom'])
     # Unparseable negative controls cannot be used as evidence of low ability.
-    upper = {a:sum(r['outcome'] in ('pass','parse_error') for r in replayed if r['item']['regime']==a)/sum(r['item']['regime']==a for r in replayed) for a in regimes}
+    upper = {}
+    for regime in regimes:
+        selected = [r for r in replayed if r['item']['regime']==regime]
+        if scoring=='batch_exact': upper[regime]=sum(r['outcome'] in ('pass','parse_error') for r in selected)/len(selected)
+        else: upper[regime]=(metrics[regime]['instance_correct']+sum(len(r['item']['expected']) for r in selected if r['outcome']=='parse_error'))/metrics[regime]['instance_denominator']
     checks['negative_control_evidence'] = (max(upper[a] for a in regimes if a.startswith('single_role:'))<=cfg['verify']['single_role_max'] and rates['oracle_rule']-upper['prior_probe']>=cfg['discrimination']['min_headroom'])
     failed = [k for k,v in checks.items() if not v]
-    return dict(case=case,stage=2,complete=True,accuracy=rates,headroom=headroom,single_role_max=single,
+    return dict(case=case,stage=2,complete=True,gate_scoring=scoring,metrics=metrics,per_context_metrics=context_metrics,headroom_by_scoring={s:metrics['oracle_rule'][s]-metrics['prior_probe'][s] for s in ('per_instance','batch_exact')},accuracy=rates,headroom=headroom,single_role_max=single,
                 per_context=per_context,denominators={a:sum(r['item']['regime']==a for r in replayed) for a in regimes},
                 prior_probe=dict(runs=cfg['prior_probe']['runs'],temperature=cfg['prior_probe']['temperature'],
-                                 choice_distribution=distribution,counts=counts,denominators=denominators,denominator_rule='classified + ambiguous + no_match; n/a excluded',classified_fraction=classified,min_classified_fraction=minimum,team_value_share=shares,limit=limits,passed=checks['prior_probe']),
+                                 answers=[dict(item_id=r['item']['item_id'],**classify(project,case,r['item'],r['answer'] if r['outcome']!='parse_error' else None,evidence=True)) for r in probe],choice_distribution=distribution,counts=counts,denominators=denominators,denominator_rule='classified + ambiguous + no_match; n/a excluded',classified_fraction=classified,min_classified_fraction=minimum,team_value_share=shares,limit=limits,passed=checks['prior_probe']),
                 codex_design_review='pending',qa_gate=dict(passed=not failed,failed_checks=failed),
                 gate=dict(passed=False,failed_checks=failed+['codex_design_review']),passed=False)
 
@@ -135,7 +160,7 @@ def replay(project, case, report):
     if report.get('inputs') != digest(dict(compiled=project.compiled[case], config=project.config)):
         raise ValueError('V2 QA inputs changed')
     result = summarize(project,case,report['records'])
-    for key in ('accuracy','headroom','single_role_max','per_context','denominators','prior_probe','qa_gate'):
+    for key in ('metrics','per_context_metrics','gate_scoring','headroom_by_scoring','accuracy','headroom','single_role_max','per_context','denominators','prior_probe','qa_gate'):
         if report.get(key)!=result[key]: raise ValueError('V2 QA summary changed: '+key)
     return result
 
