@@ -136,6 +136,7 @@ def test_one_case_environment_failure_keeps_peer_evidence(monkeypatch,tmp_path):
     from benchmark4.harness.tests.test_v2_project import make_project
     from benchmark4.harness.project import save
     project=make_project(tmp_path/'project')
+    project.spec['cases'].append('peer')
     project.compiled['peer']=deepcopy(project.compiled['clawback_01'])
     project.inputs['peer']=deepcopy(project.inputs['clawback_01'])
     monkeypatch.setattr(v2_history,'validate_lock',lambda p:None)
