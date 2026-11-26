@@ -8,7 +8,11 @@ class CircuitOpen(RuntimeError): pass
 
 
 class Factory:
-    def __init__(self, state=None, *, on_event=None, case_id=None):
+    def __init__(self, state=None, *, on_event=None, case_id=None, stages=4):
+        if stages not in (4, 5): raise ValueError('expected four or five stages')
+        self.stages = stages
+        self.validation_stages = (1, 2) if stages == 4 else (2, 3)
+        self.qa_stage = 1 if stages == 4 else 2
         self.on_event = on_event or (lambda event: None)
         self.state = deepcopy(state) if state else {'stage': 0, 'status': 'READY', 'failures': {}, 'gate': False}
         if case_id and self.state.get('case_id') not in (None, case_id):
@@ -20,20 +24,20 @@ class Factory:
         s = self.state
         if mode not in {'auto', 'supervised'}: raise ValueError('unknown mode')
         if s['status'] in {'CIRCUIT_OPEN','NEEDS_HUMAN'}: raise CircuitOpen('Stop patching; propose simplifying this stage')
-        if stage == 1 and s['status'] == 'EVIDENCE_INSUFFICIENT':
+        if stage == self.qa_stage and s['status'] == 'EVIDENCE_INSUFFICIENT':
             raise EvidenceInsufficient('Stage 1 is paused for evidence review')
-        if stage != s['stage'] + 1 or stage not in range(1,5): raise ValueError('stages must run in order')
+        if stage != s['stage'] + 1 or stage not in range(1,self.stages+1): raise ValueError('stages must run in order')
         if s['gate'] and not approve: raise ValueError('Gate requires explicit --approve')
         self.on_event({'kind': 'stage_started', 'stage': stage})
         try:
             result = runner(stage)
             if result is not True: raise ValueError('stage did not explicitly pass')
         except Exception as exc:
-            if stage == 1 and isinstance(exc, EvidenceInsufficient):
+            if stage == self.qa_stage and isinstance(exc, EvidenceInsufficient):
                 s.update(status='EVIDENCE_INSUFFICIENT', error=str(exc))
                 self.on_event({'kind':'stage_paused', 'stage':stage, 'state':deepcopy(s)})
                 raise
-            if stage in (1, 2):
+            if stage in self.validation_stages:
                 counter = self._stage_counter(stage)
                 if isinstance(exc, EnvError):
                     counter['env_error'] += 1
@@ -42,7 +46,7 @@ class Factory:
                     self.on_event({'kind':'stage_failed', 'stage':stage, 'state':deepcopy(s)})
                     raise
                 if isinstance(exc, BudgetExceeded):
-                    if stage == 1: counter['budget_stop'] = counter.get('budget_stop', 0) + 1
+                    if stage == self.qa_stage: counter['budget_stop'] = counter.get('budget_stop', 0) + 1
                     s.update(status='NEEDS_HUMAN', error=str(exc))
                     raise
                 category = getattr(exc, 'category', 'model_wrong')
@@ -58,7 +62,7 @@ class Factory:
                 raise CircuitOpen(s['proposal']) from exc
             raise
         s['stage'], s['gate'] = stage, mode == 'supervised'
-        s['status'] = 'COMPLETE' if stage == 4 else 'LOCKED' if stage == 3 else 'GATE' if s['gate'] else 'READY'
+        s['status'] = 'COMPLETE' if stage == self.stages else 'LOCKED' if stage == self.stages-1 else 'GATE' if s['gate'] else 'READY'
         s.pop('error', None)
         self.on_event({'kind': 'stage_completed', 'stage': stage, 'state': deepcopy(s)})
         return deepcopy(s)

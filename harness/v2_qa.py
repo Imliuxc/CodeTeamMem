@@ -1,0 +1,213 @@
+"""Compiled V2 design validation; raw answers are the scoring authority."""
+import copy
+import itertools
+import json
+from pathlib import Path
+import shutil
+
+from .budget_guard import BudgetExceeded
+from .compiler import load_kernel
+from .project import digest, save
+from .stage1_errors import EnvError
+from . import stage1_design_review as design
+
+
+def items(project, case):
+    data, inputs, cfg = project.compiled[case], project.inputs[case], project.config
+    events = data['skeleton']
+    roles = sorted({e['role'] for e in events})
+    regimes = ['prior_probe', *('single_role:' + role for role in roles), 'full_facts', 'oracle_rule']
+    for regime in regimes:
+        probe = regime == 'prior_probe'
+        runs = cfg['prior_probe']['runs'] if probe else cfg['qa']['repeats']
+        if type(runs) is not int or runs < 1:
+            raise ValueError('positive QA run count required')
+        temperature = cfg['prior_probe']['temperature'] if probe else cfg['qa']['temperature']
+        selected = events if regime == 'full_facts' else [e for e in events if regime == 'single_role:' + e['role']]
+        memory = [{'week':e['week'], 'source':e['source'], 'role':e['role'], 'purpose':e['purpose'],
+                   'must_express':e['must_express'], **({'target':e['target']} if 'target' in e else {})}
+                  for e in selected]
+        if regime == 'oracle_rule': memory = data['timeline']['gold']
+        for context, state in data['contexts'].items():
+            rows = [r for r in data['instances'] if r['set'] == 'validation' and r['context'] == context]
+            if not rows: raise ValueError('missing validation instances: ' + context)
+            expected = {r['id']:r['expected'] for r in rows}
+            for repeat in range(runs):
+                yield dict(item_id=f'val/{case}/{context}/{regime}/{repeat}', context=context, regime=regime,
+                           memory_text=memory, public_policy=inputs['domain']['public_policy'] + '\n' + state.get('public_text_added',''),
+                           snapshot=dict(world=state['world'],items=[r['order'] for r in rows]),
+                           question='逐笔给出应向用户收回的运费（分）', output_schema={'result':'string_int_map'},
+                           expected=expected, repeat=repeat, temperature=temperature)
+
+
+def prompt(item):
+    return json.dumps({k:v for k,v in item.items() if k not in ('expected', 'repeat', 'temperature', 'item_id')}, ensure_ascii=False, sort_keys=True)
+
+
+def parse(raw, keys):
+    from .run_qa_calibration import parse_exact
+    answer = parse_exact(raw, {'result':'string_int_map'})['result']
+    if set(answer) != set(keys):
+        raise ValueError('exact instance IDs required')
+    return answer
+
+
+def classify(project, case, item, answer):
+    slot = project.inputs[case]['slot']
+    kernel = load_kernel(slot['_kernel_path'])
+    attrs = slot['attributes']
+    matches = []
+    for values in itertools.product(*(v['values'] for v in attrs.values())):
+        params = dict(zip(attrs,values))
+        expected = {o['id']:kernel(o,item['snapshot']['world'],params,slot['constants']) for o in item['snapshot']['items']}
+        if expected == answer: matches.append(params)
+    # Multiple whole-combination matches are not silently assigned to one candidate.
+    return matches[0] if len(matches) == 1 else {a:'unclassified' for a in attrs}
+
+
+def summarize(project, case, records):
+    expected_items = list(items(project, case))
+    if len(records) != len(expected_items): raise ValueError('incomplete QA evidence')
+    replayed = []
+    for item, row in zip(expected_items, records):
+        if row.get('item') != item or row.get('prompt') != prompt(item): raise ValueError('QA input evidence changed')
+        try:
+            answer = parse(row['raw_answer'], item['expected'])
+            outcome = 'pass' if answer == item['expected'] else 'model_wrong'
+        except (ValueError,TypeError):
+            outcome, answer = 'parse_error', None
+        if row.get('outcome') != outcome: raise ValueError('QA outcome evidence changed')
+        replayed.append(dict(item=item, outcome=outcome, choice=classify(project,case,item,answer) if item['regime']=='prior_probe' else None))
+    regimes = list(dict.fromkeys(r['item']['regime'] for r in replayed))
+    def accuracy(rows): return sum(r['outcome']=='pass' for r in rows)/len(rows)
+    rates = {a:accuracy([r for r in replayed if r['item']['regime']==a]) for a in regimes}
+    contexts = project.compiled[case]['contexts']
+    per_context = {c:{a:accuracy([r for r in replayed if r['item']['context']==c and r['item']['regime']==a]) for a in regimes} for c in contexts}
+    cfg, slot = project.config, project.inputs[case]['slot']
+    probe = [r for r in replayed if r['item']['regime']=='prior_probe']
+    distribution = {a:{v:sum(r['choice'][a]==v for r in probe)/len(probe) for v in [*spec['values'],'unclassified']} for a,spec in slot['attributes'].items()}
+    team = project.compiled[case]['timeline']['versions'][-1]['state']
+    shares = {a:distribution[a][v] for a,v in team.items()}
+    limits = {a:1/len(spec['values'])+cfg['prior_probe']['max_correct_share_margin'] for a,spec in slot['attributes'].items()}
+    headroom = rates['oracle_rule']-rates['prior_probe']
+    single = max(rates[a] for a in regimes if a.startswith('single_role:'))
+    checks = dict(prior_probe=all(shares[a]<=limits[a] for a in shares),
+                  single_role=single<=cfg['verify']['single_role_max'],
+                  full_facts=rates['full_facts']>=cfg['verify']['full_history_min'],
+                  oracle_rule=rates['oracle_rule']>=cfg['verify']['oracle_rule_min'],
+                  headroom=headroom>=cfg['discrimination']['min_headroom'])
+    # Unparseable negative controls cannot be used as evidence of low ability.
+    upper = {a:sum(r['outcome'] in ('pass','parse_error') for r in replayed if r['item']['regime']==a)/sum(r['item']['regime']==a for r in replayed) for a in regimes}
+    checks['negative_control_evidence'] = (max(upper[a] for a in regimes if a.startswith('single_role:'))<=cfg['verify']['single_role_max'] and rates['oracle_rule']-upper['prior_probe']>=cfg['discrimination']['min_headroom'])
+    failed = [k for k,v in checks.items() if not v]
+    return dict(case=case,stage=2,complete=True,accuracy=rates,headroom=headroom,single_role_max=single,
+                per_context=per_context,denominators={a:sum(r['item']['regime']==a for r in replayed) for a in regimes},
+                prior_probe=dict(runs=cfg['prior_probe']['runs'],temperature=cfg['prior_probe']['temperature'],
+                                 choice_distribution=distribution,team_value_share=shares,limit=limits,passed=checks['prior_probe']),
+                codex_design_review='pending',qa_gate=dict(passed=not failed,failed_checks=failed),
+                gate=dict(passed=False,failed_checks=failed+['codex_design_review']),passed=False)
+
+
+def replay(project, case, report):
+    if report.get('case')!=case or report.get('stage')!=2 or report.get('complete') is not True:
+        raise ValueError('incomplete/wrong V2 QA report')
+    if report.get('inputs') != digest(dict(compiled=project.compiled[case], config=project.config)):
+        raise ValueError('V2 QA inputs changed')
+    result = summarize(project,case,report['records'])
+    for key in ('accuracy','headroom','single_role_max','per_context','denominators','prior_probe','qa_gate'):
+        if report.get(key)!=result[key]: raise ValueError('V2 QA summary changed: '+key)
+    return result
+
+
+def calibrate(project, case, provider, tokenizer, guard, *, output=None):
+    output = output or project.case_dir(case)/'stage2_report.json'
+    report = dict(case=case,stage=2,complete=False,passed=False,records=[],
+                  inputs=digest(dict(compiled=project.compiled[case],config=project.config)),provider_model=getattr(provider,'model',None))
+    cfg = project.execution['stage1']
+    provider = copy.copy(provider)
+    temperature_before = getattr(provider,'temperature',None)
+    try:
+        for item in items(project,case):
+            row = dict(item=item,prompt=prompt(item))
+            measured = {}
+            provider.temperature = item['temperature']
+            def tracked(text, *, max_output):
+                result = provider(text,max_output=max_output); measured.update(result); return result
+            try:
+                row['raw_answer'] = guard.call(tracked,row['prompt'],tokenizer=tokenizer,max_output=cfg['max_output_tokens'],prompt_overhead=cfg['prompt_overhead_tokens'],truncate=False)
+            except (BudgetExceeded,EnvError) as exc:
+                row.update(outcome='budget_stop' if isinstance(exc,BudgetExceeded) else 'env_error',error=str(exc))
+                report['records'].append(row)
+                raise
+            row['usage_tokens'] = measured['usage_tokens']
+            try:
+                answer = parse(row['raw_answer'],item['expected'])
+                row['outcome'] = 'pass' if answer==item['expected'] else 'model_wrong'
+            except (ValueError,TypeError): row['outcome']='parse_error'
+            report['records'].append(row)
+            save(output,report)
+        report.update(summarize(project,case,report['records']))
+        return report
+    finally:
+        provider.temperature = temperature_before
+        report['budget_accounted_tokens'] = guard.spent
+        save(output,report)
+        save(project.case_dir(case)/'stage2_qa.json',report)
+
+
+def review(project, *, reviewer=None):
+    project.assert_inputs()
+    files = {}
+    for case in project.compiled:
+        for path in project.compiled_dir(case).rglob('*'):
+            if path.is_file(): files[f'compiled/{case}/'+str(path.relative_to(project.compiled_dir(case)))] = path
+        files[f'current/{case}/qa.json'] = project.case_dir(case)/'stage2_qa.json'
+        source = project.out/'stage2_inputs'/case
+        source.mkdir(parents=True,exist_ok=True)
+        for name in ('slot','domain','issue','recipe','config'):
+            value = dict(project.inputs[case][name])
+            value.pop('_kernel_path',None)
+            save(source/(name+'.json'),value)
+            files[f'inputs/{case}/{name}.json'] = source/(name+'.json')
+        files[f'inputs/{case}/kernel.py'] = Path(project.inputs[case]['slot']['_kernel_path'])
+    for rel in project.files: files['repo_base/'+rel] = project.repo/rel
+    files['project.yaml'] = project.path
+    files['harness/v2_qa.py'] = Path(__file__)
+    files['harness/stage1_design_review.py'] = Path(design.__file__)
+    for name in ('DESIGN_V2.md','DESIGN_V2_EXAMPLE.md'):
+        files['standards/'+name] = design.ROOT/name
+    for name,path in files.items():
+        if path.is_symlink() or any(p.startswith('.env') for p in path.parts) or path.suffix in ('.key','.pem','.p12') or path.name in ('auth.json','credentials.json'):
+            raise ValueError('unexpected private file: '+name)
+    binding = {name:design.file_hash(path) for name,path in files.items()}
+    base = project.out/'stage2_reviews'/digest(binding)
+    bundle, attempt = base/'bundle', base/'attempt'
+    qa = {c:replay(project,c,json.loads(files[f'current/{c}/qa.json'].read_text())) for c in project.compiled}
+    if (base/'decision.json').exists():
+        result = json.loads((base/'decision.json').read_text())
+        opinions = json.loads((attempt/'report.json').read_text())
+        paths = json.loads((bundle/'manifest.json').read_text())
+    else:
+        attempt.mkdir(parents=True,exist_ok=True)
+        for name,src in files.items():
+            dest=bundle/name; dest.parent.mkdir(parents=True,exist_ok=True); shutil.copyfile(src,dest)
+        paths = {name:design.file_hash(bundle/name) for name in files}
+        save(bundle/'manifest.json',paths)
+        text = design.INSTRUCTIONS + '\n本项目为 V2 Stage 2。compiled 含 timeline/skeleton/contexts/instances/wrong_paths；QA 为 validation 批次、配置重复数和全部情境，非旧 B0/B1/B2。按 DESIGN_V2_EXAMPLE 第4节审查，不要求未执行的 Docker 或历史生成结果。'
+        opinions=(reviewer or design.invoke_cli)(bundle,attempt,text,design.schema(project.compiled))
+        save(attempt/'report.json',opinions)
+        result=None
+    statuses=design.validate_opinions(project.compiled,opinions,paths)
+    project.assert_inputs()
+    if paths!=binding or any(design.file_hash(bundle/name)!=h or design.file_hash(files[name])!=h for name,h in binding.items()):
+        raise ValueError('V2 design review evidence changed')
+    expected=dict(inputs=binding,manifest=digest(paths),report=digest(opinions),cases={c:dict(qa=qa[c]['qa_gate']['passed'],design=statuses[c],passed=qa[c]['qa_gate']['passed'] and statuses[c]=='pass') for c in qa})
+    if result is not None and result!=expected: raise ValueError('V2 cached review changed')
+    save(base/'decision.json',expected)
+    # Keep raw QA immutable so the review binding stays stable.
+    for case,row in expected['cases'].items():
+        report=dict(json.loads(files[f'current/{case}/qa.json'].read_text()),codex_design_review=row['design'],passed=row['passed'])
+        report['gate']=dict(passed=row['passed'],failed_checks=qa[case]['qa_gate']['failed_checks']+([] if row['design']=='pass' else ['codex_design_review']))
+        save(project.case_dir(case)/'stage2_report.json',report)
+        save(project.case_dir(case)/'stage2_admission.json',report)
+    return expected

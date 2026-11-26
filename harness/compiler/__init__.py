@@ -82,7 +82,7 @@ def compile_design(project, domain, recipe, slot, config, issue):
     events = model.skeleton(recipe, project, slot, line, rows)
     sources = implementations(slot, line, paths, events)
     report = check(recipe, project, domain, slot, config, line, ctx, paths, rows, events)
-    neutral = not any(word in issue['issue'].format(entry=slot['entry_point']) + issue['hint'] for word in issue['forbidden_words'])
+    neutral = not any(word in issue['issue'].format(entry=slot['entry_point']) + issue.get('hint', '') for word in issue['forbidden_words'])
     report['checks'].append(dict(name='issue_neutral', passed=neutral))
     report['passed'] = report['passed'] and neutral
     return dict(timeline=line, skeleton=events, contexts=ctx, instances=rows, wrong_paths=paths, static_check=report, impls=sources)
@@ -102,6 +102,13 @@ def fingerprint(project_path, construction=None, root=ROOT):
         slot = read_yaml(slot_path)
         for relative in ('domain.yaml', f"slots/{recipe['slot']}.yaml", slot['kernel'], f"issues/{recipe['issue_template']}.yaml"):
             files[f'domain/{relative}'] = domain / relative
+    domain = root / 'domains' / project['domain']
+    for path in (domain / 'repo_base').rglob('*'):
+        if path.is_file() and not {'__pycache__', '.pytest_cache'}.intersection(path.parts):
+            files['repo_base/' + path.relative_to(domain / 'repo_base').as_posix()] = path
+    for path in (root / 'harness').glob('*.py'):
+        files['harness/' + path.name] = path
+    files['execution.yaml'] = root / 'harness/config.yaml'
     for path in Path(__file__).parent.rglob('*'):
         if path.is_file() and '__pycache__' not in path.parts:
             files['compiler/' + path.relative_to(Path(__file__).parent).as_posix()] = path

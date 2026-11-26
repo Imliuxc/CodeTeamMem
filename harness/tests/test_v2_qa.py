@@ -1,0 +1,58 @@
+import json
+from types import SimpleNamespace
+from pathlib import Path
+import pytest
+
+from benchmark4.harness.compiler import ROOT, load_inputs, compile_design
+from benchmark4.harness import v2_qa
+from benchmark4.harness.budget_guard import BudgetGuard
+from benchmark4.harness.stage1_provider import Utf8BoundTokenizer
+
+
+@pytest.fixture
+def project(tmp_path):
+    inputs=load_inputs(ROOT/'datasets/refund_v2/project.yaml','clawback_01')
+    inputs['config']['prior_probe']['runs']=2
+    inputs['config']['qa']['repeats']=1
+    data=compile_design(**inputs)
+    return SimpleNamespace(compiled={'clawback_01':data},inputs={'clawback_01':inputs},config=inputs['config'],
+                           execution={'stage1':{'max_output_tokens':4096,'prompt_overhead_tokens':0}},case_dir=lambda c:tmp_path/c)
+
+
+def test_validation_uses_all_contexts_and_role_facts(project):
+    rows=list(v2_qa.items(project,'clawback_01'))
+    assert {r['context'] for r in rows}==set(project.compiled['clawback_01']['contexts'])
+    history={r['id'] for r in project.compiled['clawback_01']['instances'] if r['set']=='history'}
+    for r in rows:
+        assert not history & r['expected'].keys()
+        assert 'expected' not in json.loads(v2_qa.prompt(r))
+        if r['regime'].startswith('single_role:'):
+            assert {e['role'] for e in r['memory_text']}=={r['regime'].split(':')[1]}
+    assert all(r['temperature']==project.config['prior_probe']['temperature'] for r in rows if r['regime']=='prior_probe')
+
+
+@pytest.mark.parametrize('raw',['{"x": true}','{"x": 1.0}','{"x": 1,"x": 2}','```json\n{"x": 1}\n```','{"x": 1,"y": 2}'])
+def test_strict_json(raw):
+    with pytest.raises(ValueError):v2_qa.parse('{"result":'+raw+'}',{'x'})
+
+
+def test_raw_replay_and_budget(project):
+    expected={v2_qa.prompt(i):i['expected'] for i in v2_qa.items(project,'clawback_01')}
+    class Provider:
+        model='mock'
+        temperature=123
+        def __call__(self,text,*,max_output):
+            return {'text':json.dumps({'result':expected[text]}),'usage_tokens':1}
+    provider=Provider()
+    report=v2_qa.calibrate(project,'clawback_01',provider,Utf8BoundTokenizer(),BudgetGuard(1000000,enabled=True))
+    assert provider.temperature==123
+    assert report['complete'] and not report['passed']
+    assert report['single_role_max']==1
+    assert v2_qa.replay(project,'clawback_01',report)['accuracy']==report['accuracy']
+    report['records'][0]['raw_answer']='{}'
+    with pytest.raises(ValueError,match='outcome'):v2_qa.replay(project,'clawback_01',report)
+
+
+def test_candidate_ambiguity_is_unclassified(project):
+    item=next(v2_qa.items(project,'clawback_01'))
+    assert v2_qa.classify(project,'clawback_01',item,item['expected'])=={a:'unclassified' for a in project.inputs['clawback_01']['slot']['attributes']}
