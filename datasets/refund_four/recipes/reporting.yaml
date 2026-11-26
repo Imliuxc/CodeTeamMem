@@ -1,0 +1,55 @@
+instruction: 实现 refunds/reporting.py 的 send(item, policy, post)。输入金额单位是分；调用 post(记录 ID, 序列化后的金额) 即发送一次请求。函数通过实际请求判分。
+writable_paths:
+- refunds/reporting.py
+wrong_solutions:
+  send_zero: test_case::test_report_requests
+acts:
+  '1':
+    actions:
+    - speaker: dev_infra_ops
+      fact: observed
+      goal: 结合刚才两次手工请求说明观察到的差异。
+      clarification:
+        speaker: dev_backend
+        text: 你能说清这一步的判断依据吗？
+      uses_observation: 手工传入八百分收到成功响应，零分收到四二二报错。
+    - speaker: dev_backend
+      fact: open
+      goal: 定位失败请求，追问重复提交该怎么处理。
+      clarification:
+        speaker: dev_infra_ops
+        text: 这个结论适用于哪些记录？
+    observation: gateway_probe
+  '2':
+    actions:
+    - speaker: pm_lead
+      fact: skip
+      goal: 回应报错，明确应该跳过哪些请求。
+      clarification:
+        speaker: qa_engineer
+        text: 你能说清这一步的判断依据吗？
+    - speaker: qa_engineer
+      fact: format
+      goal: 确认协议切换后接口接收的金额类型及单位。
+      clarification:
+        speaker: pm_lead
+        text: 这个结论适用于哪些记录？
+observations:
+  gateway_probe:
+    collector: collect.py
+    public_fields:
+    - source
+    - first_amount
+    - first_status
+    - second_amount
+    - second_status
+    - error
+smoke_imports:
+- refunds.reporting
+pairing:
+  items_key: items
+  id_field: id
+  unit_key: unit
+  columns:
+    requests:
+      representation: outbound_amounts

@@ -1,0 +1,23 @@
+id: refund_project
+cases:
+- amount
+- reporting
+people:
+- dev_backend
+- pm_lead
+- qa_engineer
+- dev_infra_ops
+repository: repo_base
+schedule:
+- case_id: amount
+  act_id: 1
+- case_id: reporting
+  act_id: 1
+- case_id: amount
+  act_id: 2
+- case_id: reporting
+  act_id: 2
+coding_spotcheck:
+  case_id: reporting
+  context: C
+fallback_subnet_pool: 10.254.240.0/24

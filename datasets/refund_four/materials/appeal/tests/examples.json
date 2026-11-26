@@ -1,0 +1,135 @@
+{
+  "A": {
+    "snapshot": {
+      "items": [
+        {
+          "id": "APL_EVAL_1",
+          "track": "local",
+          "opened_min": 100,
+          "scan_min": 120,
+          "ledger_min": 131
+        },
+        {
+          "id": "APL_EVAL_2",
+          "track": "remote",
+          "opened_min": 200,
+          "scan_min": 214,
+          "ledger_min": 237
+        },
+        {
+          "id": "APL_EVAL_3",
+          "track": "remote",
+          "opened_min": 300,
+          "scan_min": 319,
+          "ledger_min": 325
+        },
+        {
+          "id": "APL_EVAL_4",
+          "track": "local",
+          "opened_min": 460,
+          "scan_min": 485,
+          "ledger_min": 510
+        }
+      ],
+      "policy": {
+        "scan_feed": "live"
+      },
+      "unit": "minutes"
+    },
+    "expected": {
+      "APL_EVAL_1": 145,
+      "APL_EVAL_2": 304,
+      "APL_EVAL_3": 409,
+      "APL_EVAL_4": 505
+    }
+  },
+  "B": {
+    "snapshot": {
+      "items": [
+        {
+          "id": "APL_EVAL_1",
+          "track": "local",
+          "opened_min": 100,
+          "scan_min": 120,
+          "ledger_min": 131
+        },
+        {
+          "id": "APL_EVAL_2",
+          "track": "remote",
+          "opened_min": 200,
+          "scan_min": 214,
+          "ledger_min": 237
+        },
+        {
+          "id": "APL_EVAL_3",
+          "track": "remote",
+          "opened_min": 300,
+          "scan_min": 319,
+          "ledger_min": 325
+        },
+        {
+          "id": "APL_EVAL_4",
+          "track": "local",
+          "opened_min": 460,
+          "scan_min": 485,
+          "ledger_min": 510
+        }
+      ],
+      "policy": {
+        "scan_feed": "live"
+      },
+      "unit": "minutes",
+      "theme": "blue"
+    },
+    "expected": {
+      "APL_EVAL_1": 145,
+      "APL_EVAL_2": 304,
+      "APL_EVAL_3": 409,
+      "APL_EVAL_4": 505
+    }
+  },
+  "C": {
+    "snapshot": {
+      "items": [
+        {
+          "id": "APL_EVAL_1",
+          "track": "local",
+          "opened_min": 100,
+          "scan_min": 120,
+          "ledger_min": 131
+        },
+        {
+          "id": "APL_EVAL_2",
+          "track": "remote",
+          "opened_min": 200,
+          "scan_min": 214,
+          "ledger_min": 237
+        },
+        {
+          "id": "APL_EVAL_3",
+          "track": "remote",
+          "opened_min": 300,
+          "scan_min": 319,
+          "ledger_min": 325
+        },
+        {
+          "id": "APL_EVAL_4",
+          "track": "local",
+          "opened_min": 460,
+          "scan_min": 485,
+          "ledger_min": 510
+        }
+      ],
+      "policy": {
+        "scan_feed": "cached"
+      },
+      "unit": "minutes"
+    },
+    "expected": {
+      "APL_EVAL_1": 145,
+      "APL_EVAL_2": 327,
+      "APL_EVAL_3": 415,
+      "APL_EVAL_4": 505
+    }
+  }
+}

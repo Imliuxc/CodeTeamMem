@@ -1,0 +1,111 @@
+{
+  "A": {
+    "snapshot": {
+      "unit": "cents",
+      "policy": {
+        "protocol": "v1"
+      },
+      "items": [
+        {
+          "id": "RPT_EVAL_1",
+          "amount_cents": 800,
+          "sent": false
+        },
+        {
+          "id": "RPT_EVAL_2",
+          "amount_cents": 0,
+          "sent": false
+        },
+        {
+          "id": "RPT_EVAL_3",
+          "amount_cents": 1200,
+          "sent": true
+        },
+        {
+          "id": "RPT_EVAL_4",
+          "amount_cents": 335,
+          "sent": false
+        }
+      ]
+    },
+    "expected": {
+      "RPT_EVAL_1": 800,
+      "RPT_EVAL_2": null,
+      "RPT_EVAL_3": null,
+      "RPT_EVAL_4": 335
+    }
+  },
+  "B": {
+    "snapshot": {
+      "unit": "cents",
+      "policy": {
+        "protocol": "v1"
+      },
+      "items": [
+        {
+          "id": "RPT_EVAL_1",
+          "amount_cents": 800,
+          "sent": false
+        },
+        {
+          "id": "RPT_EVAL_2",
+          "amount_cents": 0,
+          "sent": false
+        },
+        {
+          "id": "RPT_EVAL_3",
+          "amount_cents": 1200,
+          "sent": true
+        },
+        {
+          "id": "RPT_EVAL_4",
+          "amount_cents": 335,
+          "sent": false
+        }
+      ],
+      "theme": "blue"
+    },
+    "expected": {
+      "RPT_EVAL_1": 800,
+      "RPT_EVAL_2": null,
+      "RPT_EVAL_3": null,
+      "RPT_EVAL_4": 335
+    }
+  },
+  "C": {
+    "snapshot": {
+      "unit": "cents",
+      "policy": {
+        "protocol": "v2"
+      },
+      "items": [
+        {
+          "id": "RPT_EVAL_1",
+          "amount_cents": 800,
+          "sent": false
+        },
+        {
+          "id": "RPT_EVAL_2",
+          "amount_cents": 0,
+          "sent": false
+        },
+        {
+          "id": "RPT_EVAL_3",
+          "amount_cents": 1200,
+          "sent": true
+        },
+        {
+          "id": "RPT_EVAL_4",
+          "amount_cents": 335,
+          "sent": false
+        }
+      ]
+    },
+    "expected": {
+      "RPT_EVAL_1": "8.00",
+      "RPT_EVAL_2": null,
+      "RPT_EVAL_3": null,
+      "RPT_EVAL_4": "3.35"
+    }
+  }
+}

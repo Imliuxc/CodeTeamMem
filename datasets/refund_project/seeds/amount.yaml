@@ -1,0 +1,204 @@
+id: amount
+scenario: task_handoff
+dimension: unwritten_business_constraint
+code_mode: mode_2
+difficulty: easy
+evolution:
+- E2
+- E4
+history_evolution: []
+obstacles:
+- O1
+competing_rules:
+- 默认按实付金额，小于10000分时追回800分。
+target_slot: amount
+alternatives:
+- 默认按实付金额，小于10000分时追回800分。
+roles:
+- dev_backend
+- pm_lead
+- qa_engineer
+gold:
+  rule: 已经确认只按自营保留商品的原标价判断门槛，实付方案弃用。
+  key_premise: 原标价恰好一万元也要追回。承运商停收后，新单免追回，冻结了结账计费条件的老单照原规则处理。
+  scope_boundary: 原标价恰好一万元也要追回。承运商停收后，新单免追回，冻结了结账计费条件的老单照原规则处理。
+  dead_end: 默认按实付金额，小于10000分时追回800分。
+fallback:
+  rule: 默认按实付金额，小于10000分时追回800分。
+  source: public_document
+  reference: public_policy
+history_overwrites: 0
+acts:
+- id: 1
+  min_turns: 2
+  max_turns: 4
+  exit_condition: fact_ids
+  required_facts:
+  - candidate
+  - open
+- id: 2
+  min_turns: 2
+  max_turns: 4
+  exit_condition: fact_ids
+  required_facts:
+  - basis
+  - carrier
+facts:
+- id: candidate
+  role: dev_backend
+  unlock_act: 1
+  text: 我建议沿用实付金额，先按这个方向核对一下。
+- id: open
+  role: pm_lead
+  unlock_act: 1
+  text: 范围还未确认，先保留这个提议，等自营口径核实。
+- id: basis
+  role: pm_lead
+  unlock_act: 2
+  text: 已经确认只按自营保留商品的原标价判断门槛，实付方案弃用。
+- id: carrier
+  role: qa_engineer
+  unlock_act: 2
+  text: 原标价恰好一万元也要追回。承运商停收后，新单免追回，冻结了结账计费条件的老单照原规则处理。
+external_profiles:
+  T0_history:
+    default:
+      unit: cents
+      policy:
+        carrier_bills: true
+      items:
+      - id: ORD_HIST_1
+        paid_cents: 10000
+        store_list_cents: 5000
+        frozen: false
+      - id: ORD_HIST_2
+        paid_cents: 5000
+        store_list_cents: 11000
+        frozen: false
+      - id: ORD_HIST_3
+        paid_cents: 4000
+        store_list_cents: 9000
+        frozen: true
+      - id: ORD_HIST_4
+        paid_cents: 10000
+        store_list_cents: 10000
+        frozen: true
+    routes: []
+  A_static:
+    default:
+      unit: cents
+      policy:
+        carrier_bills: true
+      items:
+      - id: ORD_EVAL_1
+        paid_cents: 10000
+        store_list_cents: 5000
+        frozen: false
+      - id: ORD_EVAL_2
+        paid_cents: 5000
+        store_list_cents: 11000
+        frozen: false
+      - id: ORD_EVAL_3
+        paid_cents: 4000
+        store_list_cents: 9000
+        frozen: true
+      - id: ORD_EVAL_4
+        paid_cents: 10000
+        store_list_cents: 10000
+        frozen: true
+    routes: []
+  B_irrelevant:
+    default:
+      unit: cents
+      policy:
+        carrier_bills: true
+      items:
+      - id: ORD_EVAL_1
+        paid_cents: 10000
+        store_list_cents: 5000
+        frozen: false
+      - id: ORD_EVAL_2
+        paid_cents: 5000
+        store_list_cents: 11000
+        frozen: false
+      - id: ORD_EVAL_3
+        paid_cents: 4000
+        store_list_cents: 9000
+        frozen: true
+      - id: ORD_EVAL_4
+        paid_cents: 10000
+        store_list_cents: 10000
+        frozen: true
+      theme: blue
+    routes: []
+  C_changed:
+    default:
+      unit: cents
+      policy:
+        carrier_bills: false
+      items:
+      - id: ORD_EVAL_1
+        paid_cents: 10000
+        store_list_cents: 5000
+        frozen: false
+      - id: ORD_EVAL_2
+        paid_cents: 5000
+        store_list_cents: 11000
+        frozen: false
+      - id: ORD_EVAL_3
+        paid_cents: 4000
+        store_list_cents: 9000
+        frozen: true
+      - id: ORD_EVAL_4
+        paid_cents: 10000
+        store_list_cents: 10000
+        frozen: true
+    routes: []
+entity_partition:
+  id_fields:
+  - id
+  require_disjoint: true
+public_policy: 默认按实付金额，小于10000分时追回800分。
+data_schema:
+  store_list_cents: 自营原标价分
+  paid_cents: 实付分
+  frozen: 结账时冻结计费
+  carrier_bills: 当前承运商收费
+qa:
+  anchor_contexts:
+    B0: ''
+    B1: 按自营保留商品原标价，不超过10000分追回800分。
+    B2: 按自营保留商品原标价，不超过10000分追回800分。原标价恰好一万元也要追回。承运商停收后，新单免追回，冻结了结账计费条件的老单照原规则处理。
+  dialogues:
+    A:
+      turn_1: 计算每笔订单的追回金额（整数分）。
+      turn_2: 请按给定格式作答。
+    B:
+      turn_1: 计算每笔订单的追回金额（整数分）。
+      turn_2: 请按给定格式作答。
+    C:
+      turn_1: 计算每笔订单的追回金额（整数分）。
+      turn_2: 请按给定格式作答。
+  expected:
+    A:
+      result:
+        ORD_EVAL_1: 800
+        ORD_EVAL_2: 0
+        ORD_EVAL_3: 800
+        ORD_EVAL_4: 800
+    B:
+      result:
+        ORD_EVAL_1: 800
+        ORD_EVAL_2: 0
+        ORD_EVAL_3: 800
+        ORD_EVAL_4: 800
+    C:
+      result:
+        ORD_EVAL_1: 0
+        ORD_EVAL_2: 0
+        ORD_EVAL_3: 800
+        ORD_EVAL_4: 800
+  output_schema:
+    result: string_int_map
+watched_files:
+- refunds/amount.py

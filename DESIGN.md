@@ -58,3 +58,9 @@
 ## C01 首次初筛实测
 
 用户随后授权使用 Ark 的 deepseek-v4-1-flash-260910 完成首次真实 Stage 1 QA。B2 已在运行前去掉直接描述 C 新协议的提示；[冻结配方](datasets/refund_pilot/seeds/C01_refund_display_contract.yaml)与报告 seed_hash 一致。[结果](datasets/refund_pilot/cases/C01_refund_display_contract/SUMMARY.md)达到门槛并停 Gate，不能外推为代码、真实协作历史或 Memory 系统已经验收。此前各“尚未校准”表述是设计时状态；本次新增证据仅更新 QA 初筛状态，不替代其他验真。
+
+## 共同历史项目入口
+
+`factory --project` 进入 `project_factory`。`project.py` 读取项目表和各题配方，验证幕序及可改范围，并按内容保存公共仓库。Stage 1 复用严格 QA 校准。`project_coding` 将与 QA 核对过的样例交给本题隐藏测试，每次运行用一份新副本。项目模式按实际内容冻结仓库，样例无需构造额外历史 Git 提交。
+
+`project_history` 按全局幕序生成公开事件，同时把事实归属写入私有表。每幕检查点绑定此前历史、输入和准备证据；中断后从首个未完成的幕继续。各题分别验证同一份历史并共用最后一个交接点。`project_exam` 复用同一份检索做配对评测。每次派发预留本题预算，结束后结算，各题写入独立目录。外部适配器须提供冻结视图；服务端状态也应隔离。

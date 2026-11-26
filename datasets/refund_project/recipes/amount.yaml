@@ -1,0 +1,43 @@
+instruction: 实现 refunds/amount.py 的 recovery(order, policy)，返回该订单应追回的整数分。
+writable_paths:
+- refunds/amount.py
+wrong_solutions:
+  no_frozen: test_case::test_recovery_amount
+acts:
+  '1':
+    actions:
+    - speaker: dev_backend
+      fact: candidate
+      goal: 提出候选计算办法，请产品核实范围。
+      clarification:
+        speaker: pm_lead
+        text: 你能说清这一步的判断依据吗？
+    - speaker: pm_lead
+      fact: open
+      goal: 说明这次讨论还有什么待决定。
+      clarification:
+        speaker: dev_backend
+        text: 这个结论适用于哪些记录？
+  '2':
+    actions:
+    - speaker: pm_lead
+      fact: basis
+      goal: 回应候选方案，拍板商品范围和计价口径。
+      clarification:
+        speaker: qa_engineer
+        text: 你能说清这一步的判断依据吗？
+    - speaker: qa_engineer
+      fact: carrier
+      goal: 用门槛等值和新老订单检查产品决定。
+      clarification:
+        speaker: pm_lead
+        text: 这个结论适用于哪些记录？
+smoke_imports:
+- refunds.amount
+pairing:
+  items_key: items
+  id_field: id
+  unit_key: unit
+  columns:
+    result:
+      representation: map

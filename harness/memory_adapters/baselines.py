@@ -39,7 +39,7 @@ def public_events(events):
     rows=[]
     for event in events:
         if not isinstance(event.get('text'),str):raise ValueError('public event text required')
-        rows.append(deepcopy({k:event[k] for k in ('sequence','kind','role','act','text') if k in event}))
+        rows.append(deepcopy({k:event[k] for k in ('sequence','event_id','kind','role','act','text') if k in event}))
     if rows and all(type(r.get('sequence')) is int for r in rows):
         if len({r['sequence'] for r in rows})!=len(rows):raise ValueError('duplicate timeline sequence')
         rows.sort(key=lambda r:r['sequence'])
@@ -53,9 +53,18 @@ def render_event(event):
 class LongContextConcatAdapter(MemoryAdapter):
     def __init__(self):self.events=[]
     def ingest(self,events):self.events.extend(public_events(events))
-    def retrieve(self,query,limit=10):
-        self.retrieved_memories=deepcopy(self.events) if limit is None or limit>0 else []
-        return '\n\n'.join(render_event(r) for r in self.retrieved_memories)
+    def retrieve_with_sources(self, query, limit=10):
+        rows = deepcopy(self.events) if limit is None or limit > 0 else []
+        return {'text':'\n\n'.join(render_event(r) for r in rows), 'sources':rows}
+
+    def retrieve(self, query, limit=10):
+        result = self.retrieve_with_sources(query, limit)
+        self.retrieved_memories = result['sources']
+        return result['text']
+
+    def fork_frozen(self):
+        return deepcopy(self)
+
     def dump_memories(self):return deepcopy(self.events)
 
 
@@ -83,11 +92,11 @@ class NaiveChunkRAGAdapter(MemoryAdapter):
                 row.update(id=len(self.chunks),start=start,end=min(start+self.chunk_chars,len(text)),source_chars=len(text),text=text[start:start+self.chunk_chars])
                 self.chunks.append(row)
                 if start+self.chunk_chars>=len(text):break
-    def retrieve(self,query,limit=10):
+    def retrieve_with_sources(self,query,limit=10):
         import math
         from collections import Counter
         k=self.top_k if limit is None else min(self.top_k,max(0,limit))
-        if not k or not self.chunks:self.last_retrieval=[];return ''
+        if not k or not self.chunks:return {'text':'','sources':[], 'ranking':[]}
         docs=[Counter(self.terms(c['text'])) for c in self.chunks];q=Counter(self.terms(query))
         df=Counter(t for doc in docs for t in doc);n=len(docs)
         idf={t:math.log((n+1)/(count+1))+1 for t,count in df.items()}
@@ -99,7 +108,17 @@ class NaiveChunkRAGAdapter(MemoryAdapter):
             value=sum(x*qv.get(t,0) for t,x in v.items())/(norm*qn) if norm and qn else 0
             ranked.append((i,value))
         selected=sorted(sorted(ranked,key=lambda x:(-x[1],x[0]))[:k])
-        self.last_retrieval=[{'chunk_id':i,'score':v} for i,v in selected]
-        self.retrieved_memories=deepcopy([self.chunks[i] for i,_ in selected])
-        return '\n\n'.join(f"[FRAGMENT chunk={c['id']} event={c.get('sequence')} kind={c.get('kind')} role={c.get('role')} chars={c['start']}:{c['end']}/{c['source_chars']}; may be incomplete, including JSON/code]\n"+c['text']+'\n[END FRAGMENT]' for c in self.retrieved_memories)
+        ranking=[{'chunk_id':i,'score':v} for i,v in selected]
+        rows=deepcopy([self.chunks[i] for i,_ in selected])
+        text = '\n\n'.join(f"[FRAGMENT chunk={c['id']} event={c.get('sequence')} kind={c.get('kind')} role={c.get('role')} chars={c['start']}:{c['end']}/{c['source_chars']}; may be incomplete, including JSON/code]\n"+c['text']+'\n[END FRAGMENT]' for c in rows)
+        return {'text':text,'sources':rows,'ranking':ranking}
+    def fork_frozen(self):
+        return deepcopy(self)
+
+    def retrieve(self, query, limit=10):
+        result = self.retrieve_with_sources(query, limit)
+        self.last_retrieval = result['ranking']
+        self.retrieved_memories = result['sources']
+        return result['text']
+
     def dump_memories(self):return deepcopy(self.chunks)

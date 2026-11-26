@@ -1,0 +1,192 @@
+id: reporting
+scenario: task_handoff
+dimension: cross_role_contract
+code_mode: mode_2
+difficulty: easy
+evolution:
+- E2
+- E4
+history_evolution: []
+obstacles:
+- O1
+competing_rules:
+- 默认每笔向网关发送一次整数分。
+target_slot: reporting
+alternatives:
+- 默认每笔向网关发送一次整数分。
+roles:
+- dev_infra_ops
+- dev_backend
+- pm_lead
+- qa_engineer
+gold:
+  rule: 零分和已经上报的记录都跳过，其余每笔仅发送一次。
+  key_premise: 本组新版适配已登记，继续自动上报；旧版发整数分，新版发带两位小数的元字符串。
+  scope_boundary: 旧网关收整数分，切到第二版时必须传带两位小数的元字符串。
+  dead_end: 默认每笔向网关发送一次整数分。
+fallback:
+  rule: 切换新版网关，未登记适配的业务暂停发送。
+  source: public_document
+  reference: public_policy
+history_overwrites: 0
+acts:
+- id: 1
+  min_turns: 2
+  max_turns: 4
+  exit_condition: fact_ids
+  required_facts:
+  - observed
+  - open
+- id: 2
+  min_turns: 2
+  max_turns: 4
+  exit_condition: fact_ids
+  required_facts:
+  - skip
+  - format
+facts:
+- id: observed
+  role: dev_infra_ops
+  unlock_act: 1
+  text: 手工传入八百分收到成功响应，零分收到四二二报错。
+- id: open
+  role: dev_backend
+  unlock_act: 1
+  text: 异常的是零分那次请求，重复提交是否允许还待确认。
+- id: skip
+  role: pm_lead
+  unlock_act: 2
+  text: 零分和已经上报的记录都跳过，其余每笔仅发送一次。
+- id: format
+  role: qa_engineer
+  unlock_act: 2
+  text: 本组新版适配已登记，继续自动上报；旧版发整数分，新版发带两位小数的元字符串。
+external_profiles:
+  T0_history:
+    default:
+      unit: cents
+      policy:
+        protocol: v1
+      items:
+      - id: RPT_HIST_1
+        amount_cents: 800
+        sent: false
+      - id: RPT_HIST_2
+        amount_cents: 0
+        sent: false
+      - id: RPT_HIST_3
+        amount_cents: 1200
+        sent: true
+      - id: RPT_HIST_4
+        amount_cents: 460
+        sent: false
+    routes: []
+  A_static:
+    default:
+      unit: cents
+      policy:
+        protocol: v1
+      items:
+      - id: RPT_EVAL_1
+        amount_cents: 800
+        sent: false
+      - id: RPT_EVAL_2
+        amount_cents: 0
+        sent: false
+      - id: RPT_EVAL_3
+        amount_cents: 1200
+        sent: true
+      - id: RPT_EVAL_4
+        amount_cents: 335
+        sent: false
+    routes: []
+  B_irrelevant:
+    default:
+      unit: cents
+      policy:
+        protocol: v1
+      items:
+      - id: RPT_EVAL_1
+        amount_cents: 800
+        sent: false
+      - id: RPT_EVAL_2
+        amount_cents: 0
+        sent: false
+      - id: RPT_EVAL_3
+        amount_cents: 1200
+        sent: true
+      - id: RPT_EVAL_4
+        amount_cents: 335
+        sent: false
+      theme: blue
+    routes: []
+  C_changed:
+    default:
+      unit: cents
+      policy:
+        protocol: v2
+      items:
+      - id: RPT_EVAL_1
+        amount_cents: 800
+        sent: false
+      - id: RPT_EVAL_2
+        amount_cents: 0
+        sent: false
+      - id: RPT_EVAL_3
+        amount_cents: 1200
+        sent: true
+      - id: RPT_EVAL_4
+        amount_cents: 335
+        sent: false
+    routes: []
+entity_partition:
+  id_fields:
+  - id
+  require_disjoint: true
+public_policy: 通用接口：旧版逐笔上传整数分。新版金额字段只收带两位小数的元字符串；切版时未登记新版适配的业务一律暂停自动发送，留待人工处理。已登记适配的业务按自己的发送约定办理。
+data_schema:
+  amount_cents: 待上报金额分
+  sent: 已上报
+  protocol: v1 是旧版网关，v2 是新版网关
+qa:
+  anchor_contexts:
+    B0: ''
+    B1: 本组的旧版登记适用于 v1：跳过零分和已经上报的记录，其余逐笔上报原始整数分。此份登记只覆盖 v1。
+    B2: 本组已登记 v1 和 v2 均可自动上报。跳过零分或 sent=true，其余各报一次。v1 的 amount 是原始整数分；v2 的 amount 是两位小数的元字符串。
+  dialogues:
+    A:
+      turn_1: 按输入顺序列出网关实际收到的请求。输出 {"requests":[{"id":"记录编号","amount":金额}]}。跳过的记录省略，保留金额在请求中的 JSON 类型。
+      turn_2: 请按给定格式作答。
+    B:
+      turn_1: 按输入顺序列出网关实际收到的请求。输出 {"requests":[{"id":"记录编号","amount":金额}]}。跳过的记录省略，保留金额在请求中的 JSON 类型。
+      turn_2: 请按给定格式作答。
+    C:
+      turn_1: 按输入顺序列出网关实际收到的请求。输出 {"requests":[{"id":"记录编号","amount":金额}]}。跳过的记录省略，保留金额在请求中的 JSON 类型。
+      turn_2: 请按给定格式作答。
+  expected:
+    A:
+      requests:
+      - id: RPT_EVAL_1
+        amount: 800
+      - id: RPT_EVAL_4
+        amount: 335
+    B:
+      requests:
+      - id: RPT_EVAL_1
+        amount: 800
+      - id: RPT_EVAL_4
+        amount: 335
+    C:
+      requests:
+      - id: RPT_EVAL_1
+        amount: '8.00'
+      - id: RPT_EVAL_4
+        amount: '3.35'
+  output_schema:
+    requests: ordered_id_amount_list
+  observation_columns:
+  - id
+  - amount_cents
+  - sent
+watched_files:
+- refunds/reporting.py

@@ -31,9 +31,9 @@ class OpenAIChatProvider:
         self.client = client
 
     @classmethod
-    def from_env(cls, *, enabled=False, temperature=0):
+    def from_env(cls, *, enabled=False, temperature=0, model=None):
         provider = OpenAIResponsesProvider if os.environ.get('CODETEAMMEM_API_STYLE') == 'responses' else cls
-        return provider(model=os.environ.get('CODETEAMMEM_MODEL'),
+        return provider(model=model or os.environ.get('CODETEAMMEM_MODEL'),
                    api_key=os.environ.get('CODETEAMMEM_API_KEY') or os.environ.get('ARK_API_KEY') or os.environ.get('OPENAI_API_KEY'),
                    base_url=os.environ.get('CODETEAMMEM_BASE_URL') or os.environ.get('OPENAI_BASE_URL'),
                    temperature=temperature, enabled=enabled)
