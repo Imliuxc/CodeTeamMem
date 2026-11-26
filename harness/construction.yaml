@@ -1,6 +1,6 @@
 seed: 20261126
 alternatives: {min_count: 3, max_per_attribute: 3}
-prior_probe: {runs: 30, models: [], temperature: 0.7, max_correct_share_margin: 0.10}
+prior_probe: {min_classified_fraction: 0.7, runs: 30, models: [], temperature: 0.7, max_correct_share_margin: 0.10}
 code_probe: {runs: 30, max_correct_share_margin: 0.10}
 counterbalance: {siblings_per_slot: candidate_count}
 team: {min_roles_for_required_facts: 2, require_unauthorized_dissent: true}

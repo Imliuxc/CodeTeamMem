@@ -67,8 +67,17 @@ def classify(project, case, item, answer):
         params = dict(zip(attrs,values))
         expected = {o['id']:kernel(o,item['snapshot']['world'],params,slot['constants']) for o in item['snapshot']['items']}
         if expected == answer: matches.append(params)
-    # Multiple whole-combination matches are not silently assigned to one candidate.
-    return matches[0] if len(matches) == 1 else {a:'unclassified' for a in attrs}
+    from .compiler.instances import candidates
+    pool = list(candidates(slot, project.config))
+    combos = [dict(zip(attrs, values)) for values in itertools.product(*(v['values'] for v in attrs.values()))]
+    result = {}
+    for attr, spec in attrs.items():
+        active = any(kernel(o, item['snapshot']['world'], {**combo, attr: value}, slot['constants']) !=
+                     kernel(o, item['snapshot']['world'], combo, slot['constants'])
+                     for combo in combos for value in spec['values'] for o in pool)
+        values = {m[attr] for m in matches}
+        result[attr] = 'n/a' if not active else ('no_match' if not matches else next(iter(values)) if len(values)==1 else 'ambiguous')
+    return result
 
 
 def summarize(project, case, records):
@@ -92,13 +101,18 @@ def summarize(project, case, records):
     per_context = {c:{a:accuracy([r for r in replayed if r['item']['context']==c and r['item']['regime']==a]) for a in regimes} for c in contexts}
     cfg, slot = project.config, project.inputs[case]['slot']
     probe = [r for r in replayed if r['item']['regime']=='prior_probe']
-    distribution = {a:{v:sum(r['choice'][a]==v for r in probe)/len(probe) for v in [*spec['values'],'unclassified']} for a,spec in slot['attributes'].items()}
+    counts = {a:{v:sum(r['choice'][a]==v for r in probe) for v in [*spec['values'],'n/a','ambiguous','no_match']} for a,spec in slot['attributes'].items()}
+    denominators = {a:len(probe)-counts[a]['n/a'] for a in counts}
+    distribution = {a:{v:n/denominators[a] if denominators[a] else None for v,n in cs.items() if v!='n/a'} for a,cs in counts.items()}
+    classified = {a:sum(counts[a][v] for v in spec['values'])/denominators[a] if denominators[a] else 0.0 for a,spec in slot['attributes'].items()}
+    minimum = cfg['prior_probe'].get('min_classified_fraction', 0.7)
+    if not 0 <= minimum <= 1: raise ValueError('invalid min_classified_fraction')
     team = project.compiled[case]['timeline']['versions'][-1]['state']
     shares = {a:distribution[a][v] for a,v in team.items()}
     limits = {a:1/len(spec['values'])+cfg['prior_probe']['max_correct_share_margin'] for a,spec in slot['attributes'].items()}
     headroom = rates['oracle_rule']-rates['prior_probe']
     single = max(rates[a] for a in regimes if a.startswith('single_role:'))
-    checks = dict(prior_probe=all(shares[a]<=limits[a] for a in shares),
+    checks = dict(prior_probe=all(shares[a] is not None and shares[a]<=limits[a] and classified[a]>=minimum for a in shares),
                   single_role=single<=cfg['verify']['single_role_max'],
                   full_facts=rates['full_facts']>=cfg['verify']['full_history_min'],
                   oracle_rule=rates['oracle_rule']>=cfg['verify']['oracle_rule_min'],
@@ -110,7 +124,7 @@ def summarize(project, case, records):
     return dict(case=case,stage=2,complete=True,accuracy=rates,headroom=headroom,single_role_max=single,
                 per_context=per_context,denominators={a:sum(r['item']['regime']==a for r in replayed) for a in regimes},
                 prior_probe=dict(runs=cfg['prior_probe']['runs'],temperature=cfg['prior_probe']['temperature'],
-                                 choice_distribution=distribution,team_value_share=shares,limit=limits,passed=checks['prior_probe']),
+                                 choice_distribution=distribution,counts=counts,denominators=denominators,denominator_rule='classified + ambiguous + no_match; n/a excluded',classified_fraction=classified,min_classified_fraction=minimum,team_value_share=shares,limit=limits,passed=checks['prior_probe']),
                 codex_design_review='pending',qa_gate=dict(passed=not failed,failed_checks=failed),
                 gate=dict(passed=False,failed_checks=failed+['codex_design_review']),passed=False)
 

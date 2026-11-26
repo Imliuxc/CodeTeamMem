@@ -58,9 +58,13 @@ def test_raw_replay_and_budget(project):
     with pytest.raises(ValueError,match='outcome'):v2_qa.replay(project,'clawback_01',report)
 
 
-def test_candidate_ambiguity_is_unclassified(project):
+def test_candidate_per_attribute(project):
     item=next(v2_qa.items(project,'clawback_01'))
-    assert v2_qa.classify(project,'clawback_01',item,item['expected'])=={a:'unclassified' for a in project.inputs['clawback_01']['slot']['attributes']}
+    choice=v2_qa.classify(project,'clawback_01',item,item['expected'])
+    assert choice==dict(basis='store_list',boundary='le',on_stop='n/a')
+    assert v2_qa.classify(project,'clawback_01',item,None)==dict(basis='no_match',boundary='no_match',on_stop='n/a')
+    item['snapshot']['items']=[]
+    assert v2_qa.classify(project,'clawback_01',item,{})==dict(basis='ambiguous',boundary='ambiguous',on_stop='n/a')
 
 
 def test_explicit_output_contract(project):
