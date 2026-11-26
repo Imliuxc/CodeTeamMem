@@ -80,3 +80,22 @@ class V2Project:
         if models['generator'] == models['verifier']:
             raise ValueError('construction.yaml models.verifier must differ from models.generator')
         return models
+
+
+def stage_budget(config, stage, requested=None):
+    key = 'stage' + str(stage)
+    budgets = config['budgets']
+    limit = budgets[key]
+    per_case = budgets.get('per_case', {}).get(key, limit)
+    if any(type(n) is not int or n < 1 for n in (limit, per_case)):
+        raise ValueError('positive integer V2 stage and per-case budgets required')
+    if requested is not None:
+        if type(requested) is not int or requested < 1:
+            raise ValueError('positive integer requested budget required')
+        limit = min(limit, requested)
+    return limit, min(limit, per_case)
+
+
+def case_guards(project, stage, guard):
+    _, cap = stage_budget(project.config, stage, guard.total_tokens)
+    return {case: guard.scope(cap) for case in project.spec['cases']}

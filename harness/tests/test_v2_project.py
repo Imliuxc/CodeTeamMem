@@ -65,3 +65,27 @@ def test_v2_stage3_budget_is_not_business_failure():
     with pytest.raises(BudgetExceeded): factory.advance(3,stop,approve=True)
     assert factory.state['status']=='NEEDS_HUMAN'
     assert factory.state['failures']=={}
+
+
+def test_construction_stage_budgets():
+    from benchmark4.harness.v2_project import stage_budget, case_guards
+    from benchmark4.harness.common import read
+    from benchmark4.harness.budget_guard import BudgetGuard, BudgetExceeded
+    from benchmark4.harness.stage1_provider import Utf8BoundTokenizer
+    from types import SimpleNamespace
+    cfg = read(ROOT/'harness/construction.yaml')
+    for stage, limit in [(2,3000000),(3,20000000),(4,5000000),(5,30000000)]:
+        assert stage_budget(cfg, stage) == (limit,limit)
+        assert stage_budget(cfg, stage, 100) == (100,100)
+        cfg['budgets']['per_case']['stage'+str(stage)] = 50
+        parent = BudgetGuard(100, enabled=True)
+        guards = case_guards(SimpleNamespace(config=cfg,spec={'cases':['a','b']}),stage,parent)
+        provider = lambda *a,**kw: {'text':'ok','usage_tokens':30}
+        guards['a'].call(provider,'',tokenizer=Utf8BoundTokenizer(),max_output=30)
+        with pytest.raises(BudgetExceeded):
+            guards['a'].call(provider,'',tokenizer=Utf8BoundTokenizer(),max_output=30)
+        guards['b'].call(provider,'',tokenizer=Utf8BoundTokenizer(),max_output=30)
+        assert parent.spent == 60
+    for value in (0,-1,True,1.5,'100',None):
+        cfg['budgets']['stage2']=value
+        with pytest.raises(ValueError): stage_budget(cfg,2)

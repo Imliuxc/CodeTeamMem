@@ -26,7 +26,7 @@ def required_events(project, case):
     return {e['event_id'] for e in data['skeleton'] if e['source'] in owners and e['purpose'] in ('premise','evidence','propose','approve')}
 
 
-def generate(project, generator, verifier, tokenizer, guard):
+def generate(project, generator, verifier, tokenizer, guard, *, guards=None):
     """Render each event independently; rejected generations never enter the stream."""
     gen_model, ver_model = getattr(generator,'model',None), getattr(verifier,'model',None)
     if not gen_model or not ver_model or gen_model == ver_model:
@@ -37,6 +37,8 @@ def generate(project, generator, verifier, tokenizer, guard):
         raise ValueError('render.max_gold_similarity is null; set an explicit pilot threshold before rendering')
     if not 0 <= limit <= 1 or type(cfg['max_regenerations']) is not int or cfg['max_regenerations'] < 0:
         raise ValueError('invalid render limits')
+    from .v2_project import case_guards
+    guards = guards or case_guards(project, 4, guard)
     gen = _calls(project,generator,tokenizer,guard,'generation_calls.json')
     ver = _calls(project,verifier,tokenizer,guard,'render_verification_calls.json')
     public, sources, audit = [], {}, []
@@ -46,6 +48,7 @@ def generate(project, generator, verifier, tokenizer, guard):
     denied = {r['id'] for data in project.compiled.values() for r in data['instances'] if r['set'] in ('validation','qa','hidden')}
     try:
         for _,_,_,case,event in events:
+            gen.guard = ver.guard = guards[case]
             data = project.compiled[case]
             row = dict(case=case,event_id=event['event_id'],attempts=[],passed=False)
             audit.append(row)
@@ -207,8 +210,10 @@ def verify_case(project,case,public,sources,verifier,tokenizer,guard):
 
 
 def stage4(project,generator,verifier,tokenizer,guard):
-    public,sources=generate(project,generator,verifier,tokenizer,guard)
-    reports={c:verify_case(project,c,public,sources,verifier,tokenizer,guard) for c in project.spec['cases']}
+    from .v2_project import case_guards
+    guards = case_guards(project, 4, guard)
+    public,sources=generate(project,generator,verifier,tokenizer,guard,guards=guards)
+    reports={c:verify_case(project,c,public,sources,verifier,tokenizer,guards[c]) for c in project.spec['cases']}
     return dict(passed=all(r['passed'] for r in reports.values()),cases=reports)
 
 

@@ -51,3 +51,10 @@ pilot: {cases_per_difficulty: 2}
 coding: {min_fail_per_wrong_path: 2, oracle_rule_min: 0.6666666666666666}
 measurement:
   bootstrap: {seed: 20261126, n_boot: 2000}
+
+budgets:
+  stage2: 3000000
+  stage3: 20000000
+  stage4: 5000000
+  stage5: 30000000
+  per_case: {}  # Optional stage2..stage5 overrides; otherwise stage limit.

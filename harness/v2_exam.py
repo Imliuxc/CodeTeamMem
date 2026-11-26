@@ -191,6 +191,8 @@ def run(project,provider,tokenizer,guard,output,adapters=None,sandbox_factory=No
     sources=read(project.out/'sources.json')
     if isinstance(sources,dict): sources=[dict(v,seq=int(k)) for k,v in sources.items()]
     for name,adapter in adapters.items(): name_id(name); adapter.ingest(deepcopy(public))
+    from .v2_project import case_guards
+    guards = case_guards(project, 5, guard)
     records=[]
     interrupted_cases=set()
     try:
@@ -223,7 +225,7 @@ def run(project,provider,tokenizer,guard,output,adapters=None,sandbox_factory=No
                 row['retrieval_support']={p:(True if regime=='oracle_rule' else None if selected is None else bool(events) and events<=available) for p,events in required.items()}
                 for phase in CONDITIONS:
                     if regime=='oracle_rule' and phase=='coding_hinted': continue
-                    row[phase]=qa_trial(project,case,context,memory,provider,tokenizer,guard) if phase=='qa_direct' else coding_trial(project,case,context,memory,phase,provider,tokenizer,guard,folder/phase,sandbox_factory)
+                    row[phase]=qa_trial(project,case,context,memory,provider,tokenizer,guards[case]) if phase=='qa_direct' else coding_trial(project,case,context,memory,phase,provider,tokenizer,guards[case],folder/phase,sandbox_factory)
                     save(folder/'result.json',row)
                     if row[phase]['outcome'] not in BUSINESS: break
                 oracle=next(r for r in records if r['case']==case and r['context']==context and r['repeat']==repeat and r['regime']=='oracle_rule')

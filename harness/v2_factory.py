@@ -80,10 +80,12 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
             decision = v2_qa.review(project, reviewer=no_new_review)
             if not all(r['passed'] for r in decision['cases'].values()):
                 raise ValueError('Stage 2 admission evidence does not pass')
-        batch = Batch(budget, workers)
+        from .v2_project import stage_budget
+        stage_limit, cap = stage_budget(project.config, stage, budget)
+        batch = Batch(stage_limit, workers)
         def execute(_):
             # Each case reserves its complete allowance using the existing batch accountant.
-            cap = min(budget, project.execution['stage_token_limits'][str(stage-1)])
+            # Limits belong to the V2 construction plan, not frozen execution policy.
             def run_case(case, guard):
                 if stage == 2:
                     report = v2_qa.calibrate(project, case, provider, tokenizer, guard)
@@ -113,7 +115,7 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
         try:
             factory.advance(stage, execute, approve=approval == project.version)
         finally:
-            factory.state['budget_accounted_tokens'] = budget - batch.remaining
+            factory.state['budget_accounted_tokens'] = stage_limit - batch.remaining
             save(state_path, factory.state)
         return dict(stage=stage, version=project.version, state=factory.state, approval=project.version)
 
@@ -174,7 +176,9 @@ def _later_stages(project, factory, action, stage, provider, tokenizer, budget, 
             raise ValueError('Stage 2 evidence changed; repeat admission')
         if not all(r['passed'] for r in v2_qa.review(project, reviewer=no_review)['cases'].values()):
             raise ValueError('Stage 2 admission evidence does not pass')
-    guard = BudgetGuard(budget, enabled=True)
+    from .v2_project import stage_budget
+    stage_limit, _ = stage_budget(project.config, stage, budget)
+    guard = BudgetGuard(stage_limit, enabled=True)
     result = {}
     def execute(_):
         if stage == 4:
