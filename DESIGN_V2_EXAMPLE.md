@@ -494,7 +494,7 @@ C1 是前提失效，检查 `team_rule_ignore_premise`、`public_default`、所�
 - `v1`–`v4`：各历史版本，相邻版本之间的 diff 就是历史里的 `git_diff` 事件（3.2 的 k10）；
 - 每种错误答法一份：Stage 3 用来验证隐藏测试能抓住它们。
 
-`previous_version_v2` 仅为展示，实际须逐个检查所有旧生效版本（v1、v2、v3）；参数冻结，不套用当前前提回退。链长按生效版本计，本例为 4。模型 ID、`render.max_gold_similarity`、障碍数上限保持 `null` 至 pilot；未定阈值不作门禁。当前最小编译器的 C 检查分流仍待实现，见 compiler README。
+`previous_version_v2` 仅为展示，实际须逐个检查所有旧生效版本（v1、v2、v3）；参数冻结，不套用当前前提回退。链长按生效版本计，本例为 4。模型 ID、`render.max_gold_similarity`、障碍数上限保持 `null` 至 pilot；未定阈值不作门禁。最小编译器已按 C 的 `kind` 分流检查，具体校验口径见 [compiler README](harness/compiler/README.md)。
 
 ### 3.6 不做旧格式兼容
 

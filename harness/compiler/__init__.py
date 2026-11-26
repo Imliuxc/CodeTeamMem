@@ -33,6 +33,9 @@ def load_inputs(project_path, case, construction=None, root=ROOT):
         raise ValueError(f'Case not in project: {case}')
     domain_dir = root / 'domains' / project['domain']
     recipe = read_yaml(project_path.parent / 'recipes' / f'{case}.yaml')
+    for name, spec in recipe['contexts'].items():
+        if name.startswith('C'):
+            spec.setdefault('kind', model.context_kind(spec))
     slot = read_yaml(domain_dir / 'slots' / f"{recipe['slot']}.yaml")
     slot['_kernel_path'] = str(domain_dir / slot['kernel'])
     return dict(project=project, domain=read_yaml(domain_dir / 'domain.yaml'), recipe=recipe, slot=slot,
@@ -63,6 +66,9 @@ def validate_inputs(project, domain, recipe, slot, config):
             raise ValueError(f'instances.{key} must be a positive integer')
     if not config['instances']['amount_offsets'] or not config['instances']['frozen_values']:
         raise ValueError('Instance candidate universe must not be empty')
+    for name, spec in recipe['contexts'].items():
+        if name.startswith('C') and spec.get('kind', model.context_kind(spec)) != model.context_kind(spec):
+            raise ValueError(f'Context kind contradicts invalidate: {name}')
     if not {'A', 'B'} <= recipe['contexts'].keys():
         raise ValueError('Contexts A and B are required')
 

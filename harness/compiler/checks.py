@@ -26,15 +26,16 @@ def check(recipe, project, domain, slot, config, line, ctx, paths, rows, events)
     for c in ctx:
         if not c.startswith('C'):
             continue
-        names = []
-        for name in config['invalidation']['wrong_paths']:
-            if name == 'team_rule':
-                names.append('team_rule_ignore_premise')
-            elif name == 'previous_version':
-                names.extend(n for n in paths if n.startswith('previous_version_'))
-            else:
-                names.append(name)
+        names = ['public_default'] + ['previous_version_' + v['version'] for v in line['versions'][:-1]]
+        if ctx[c].get('kind') == 'premise_invalidation':
+            names.extend(['team_rule_ignore_premise', 'over_reaction'])
+        else:
+            names.append('ignore_world')
         cdetails[c] = {s: {n: coverage[s][c].get(n, 0) for n in names} for s in SETS}
+    from .model import context_kind
+    add('C_kinds_valid', all(ctx[c].get('kind') == context_kind(recipe['contexts'][c]) and
+        (ctx[c]['kind'] != 'world_trigger' or all(ctx[c]['world'][p['world_var']] == p['holds_when'] for p in slot['premises'].values()))
+        for c in cdetails))
     add('C_variants_discriminating', all(n >= config['invalidation']['min_instances_per_wrong_path'] for ss in cdetails.values() for ns in ss.values() for n in ns.values()), cdetails)
     add('B_unchanged', all(kernel(r['order'], ctx['A']['world'], ctx['A']['rule_state'], slot['constants']) == kernel(r['order'], c['world'], c['rule_state'], slot['constants']) for name, c in ctx.items() if name.startswith('B') for r in rows))
     ids = [r['id'] for r in rows]

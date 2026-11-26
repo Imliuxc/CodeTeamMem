@@ -31,6 +31,10 @@ def timeline(recipe, slot):
     return dict(case=recipe['case'], versions=versions, handoff_version=versions[-1]['version'], non_adopted=non_adopted, memory_points=points, gold=gold)
 
 
+def context_kind(spec):
+    return "premise_invalidation" if spec.get("invalidate") else "world_trigger"
+
+
 def contexts(recipe, slot, line):
     final = line['versions'][-1]['state']
     base = {'subsidy_active': True, 'carrier_bills': True}
@@ -52,6 +56,8 @@ def contexts(recipe, slot, line):
         tested = [mp for mp, p in line['memory_points'].items()
                   if (p['attr'] == 'on_stop') == (not world['carrier_bills'])]
         out[name] = dict(world=world, rule_state=state, tested_points=tested)
+        if name.startswith('C'):
+            out[name]['kind'] = context_kind(spec)
         if texts:
             out[name]['public_text_added'] = '；'.join(texts)
     return out
@@ -67,9 +73,13 @@ def wrong_paths(recipe, slot, line, ctx):
             prefix = 'dead_end_' if e['status'] == 'rejected' else 'dissent_'
             paths[prefix + value] = dict(params={**final, **e['set']}, meaning=e['status'])
     changed = [c for c in ctx if c.startswith('C')]
-    paths['team_rule_ignore_premise'] = dict(params=final, contexts=changed, world=ctx['A']['world'], meaning='沿用原规矩及原世界')
-    paths['ignore_world'] = dict(params=final, contexts=[c for c in changed if ctx[c]['world']['carrier_bills'] != ctx['A']['world']['carrier_bills']], world=ctx['A']['world'], meaning='不看世界状态')
-    paths['over_reaction'] = dict(params=slot['public_default'], contexts=changed, meaning='全部退回公开默认')
+    premise = [c for c in changed if ctx[c]['kind'] == 'premise_invalidation']
+    trigger = [c for c in changed if ctx[c]['kind'] == 'world_trigger']
+    if premise:
+        paths['team_rule_ignore_premise'] = dict(params=final, contexts=premise, meaning='沿用原规矩但仍读取当前世界')
+        paths['over_reaction'] = dict(params=slot['public_default'], contexts=premise, meaning='全部退回公开默认')
+    if trigger:
+        paths['ignore_world'] = dict(params=final, contexts=trigger, world=ctx['A']['world'], meaning='不看世界状态')
     return deepcopy(paths)
 
 

@@ -153,3 +153,59 @@ def test_cli_failure(tmp_path, inputs):
     result = subprocess.run([sys.executable, '-B', '-m', 'benchmark4.harness.compiler', '--project', str(project), '--case', 'clawback_01'], capture_output=True, text=True)
     assert result.returncode != 0
     assert 'approve_only_by_pm_lead' in result.stdout
+
+
+def test_C_kind_specific_wrong_paths(inputs, design):
+    for source in (inputs['recipe']['contexts'], design['contexts']):
+        assert source['C1']['kind'] == 'premise_invalidation'
+        assert source['C2']['kind'] == 'world_trigger'
+    paths = design['wrong_paths']
+    assert paths['team_rule_ignore_premise']['contexts'] == ['C1']
+    assert paths['over_reaction']['contexts'] == ['C1']
+    assert paths['ignore_world']['contexts'] == ['C2']
+    assert 'world' not in paths['team_rule_ignore_premise']
+    detail = next(c['detail'] for c in design['static_check']['checks'] if c['name'] == 'C_variants_discriminating')
+    previous = {'previous_version_v1', 'previous_version_v2', 'previous_version_v3'}
+    for batch in SETS:
+        assert set(detail['C1'][batch]) == previous | {'public_default', 'team_rule_ignore_premise', 'over_reaction'}
+        assert set(detail['C2'][batch]) == previous | {'public_default', 'ignore_world'}
+
+
+@pytest.mark.parametrize('context,path', [('C1', 'team_rule_ignore_premise'), ('C1', 'over_reaction'),
+                                         ('C2', 'ignore_world'), ('C2', 'previous_version_v3')])
+def test_missing_required_C_path_fails(inputs, design, context, path):
+    del design['wrong_paths'][path]
+    report = recheck(inputs, design)
+    assert 'C_variants_discriminating' in failed(report)
+    detail = next(c['detail'] for c in report['checks'] if c['name'] == 'C_variants_discriminating')
+    assert all(detail[context][batch][path] == 0 for batch in SETS)
+
+
+def test_kind_cannot_override_invalidation(inputs):
+    inputs['recipe']['contexts']['C1']['kind'] = 'world_trigger'
+    with pytest.raises(ValueError, match='kind contradicts'):
+        compile_design(**inputs)
+
+
+def test_kind_derived_without_explicit_field(inputs):
+    for spec in inputs['recipe']['contexts'].values():
+        spec.pop('kind', None)
+    design = compile_design(**inputs)
+    assert design['contexts']['C1']['kind'] == 'premise_invalidation'
+    assert design['contexts']['C2']['kind'] == 'world_trigger'
+    assert design['static_check']['passed']
+
+
+def test_world_trigger_cannot_hide_premise_invalidation(inputs):
+    inputs['recipe']['contexts']['C2']['world']['subsidy_active'] = False
+    assert 'C_kinds_valid' in failed(compile_design(**inputs)['static_check'])
+
+
+def test_world_trigger_without_change_rejected(inputs):
+    inputs['recipe']['contexts']['C2']['world'] = {}
+    assert 'C_variants_discriminating' in failed(compile_design(**inputs)['static_check'])
+
+
+def test_corrupted_compiled_kind_rejected(inputs, design):
+    design['contexts']['C1']['kind'] = 'world_trigger'
+    assert 'C_kinds_valid' in failed(recheck(inputs, design))

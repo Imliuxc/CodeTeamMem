@@ -14,15 +14,16 @@ PYTHONPATH=.. python3 -m benchmark4.harness.compiler --project datasets/refund_v
 - 候选数为属性候选的笛卡尔积。工程合理性仍属于人工 Gate 0，程序不声称已经证明。
 - 候选订单空间为配置的门槛偏移量的三金额笛卡尔积 × frozen_values。错解适用情境必须符合声明范围，并在该空间内存在与正确结果不同的订单；结果写入 wrong_paths 的 relevant_contexts。例如 dissent_paid 在 C1 与正确答案相同，不能当作该情境中的错解。
 - 每批独立补充实例，直到每个适用的（情境、错解）达到 min_discriminating_per_wrong；C 采用该值与 invalidation 门槛的较大值。配置的四批 count 是最小总量而非上限。重复数值使用不同实体 ID，不能解释为独立模型试次。
-- 静态报告 coverage 的分母是该批、该情境所有实例，分子是重算内核后的不同结果数。wrong_answers 只列错误输出，不把缺失标签视为正确。C 变体额外强制检查四类答法及每一个历史版本，缺失计 0，未达门槛拒绝整个编译结果；不会静默丢弃 C。
+- 静态报告 coverage 的分母是该批、该情境所有实例，分子是重算内核后的不同结果数。wrong_answers 只列错误输出，不把缺失标签视为正确。C 变体按 kind 强制检查适用答法及每一个历史版本，缺失计 0，未达门槛拒绝整个编译结果；不会静默丢弃 C。
 - 每个 MP 的必要角色由最后确立它的 source 操作的 propose/approve/premise/evidence 事件收集，忽略 noise/implement/dissent；达到 team.min_roles_for_required_facts 才通过。这是结构代理，不能替代后续单角色行为验证。
 - points 在 context.tested_points 的范围内，通过改变该属性的候选值、重算答案来标记。它代表能区分该属性的实例，不声称该标签证明某种认知归因。
 - 相邻生效版本必须在已生成的实例中有输出差异；报告保留 witness IDs。B 用每笔实例分别在 A、B 世界重新计算，要求全部相同。
 - 缺少必需字段、未知操作、非时序链、未知取值直接失败；不补猜。静态失败仍输出产物与失败报告，CLI 非零退出。
 
+- C 配方和编译情境携带 `kind`：非空 `invalidate` 推导为 `premise_invalidation`，否则为 `world_trigger`；显式 kind 与推导冲突直接拒绝。前提失效检查 `team_rule_ignore_premise/public_default/全部 previous_version/over_reaction`；世界触发检查 `ignore_world/public_default/全部 previous_version`。忽略前提仍读当前世界；忽略世界使用 A 世界。world_trigger 若实际破坏任一前提则静态失败，不允许靠 world 字段绕过失效声明。缺失适用错解按零证据处理；不适用类别不生成也不进入分母。
+
 ## 已接受决议与实现差异
 
-1. 设计已接受按类型分流：C1 检查 team_rule_ignore_premise/public_default/全部 previous_version/over_reaction；C2 检查 ignore_world/public_default/全部 previous_version。当前实现尚未同步分流。示例 C2 的规则参数与 A 相同，没有补贴前提失效。严格按“只忽略前提但仍读世界”无法成为错解。此最小版的 team_rule_ignore_premise 在 C1/C2 都沿用 A 世界及最终参数；在 C2 等价于 ignore_world。否则示例与“每个 C 四类答法均错”的要求无法同时满足。
 2. previous_version 是冻结的历史参数，不再次应用当前前提回退；增加 v1、v3 错解，实现对所有旧版本的拒绝检查（示例仅展示 v2）。
 3. 链长按生效版本数计算（本例 4），不是全部 7 个操作，否则 medium 的 4–5 上限与示例冲突。v1 是初始化，公开默认与 v1 相同，因此可观察性从 v1→v2 开始。
 4. 障碍数没有建议阈值，difficulty.*.obstacles 为 null，不作障碍数门禁；仍报告实际数（reject/dissent/带 premise 操作）。模型 ID、render.max_gold_similarity 同样保持 null，留待用户或 pilot，后续 Stage 未实现。

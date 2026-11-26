@@ -289,7 +289,7 @@ slot = **决策点 + ≥ N 个合理候选方案 + 判别器**。现有 seed 的
 4. **B-近似变体**：世界变化看似相关但不影响前提，正确做法是不改；考过度反应。
 5. **实测**：Stage 2、4 用固定参照档计算上下限差距与区分度指数，不达标丢弃；pilot 后按实测调整旋钮默认值。
 
-已接受的编译约定：链长计生效版本数（本例 v1–v4 为 4，不计全部 7 个操作）；`rule_state` 总是完整对象；`refund_goods = order.paid_cents` 是已决定的既有整笔商品退款行为。模型 ID、`render.max_gold_similarity`、难度障碍数上限在 pilot 前保持 `null`，不将未定阈值作为门禁；YAML 中含冒号的 `signature` 必须加引号。当前最小编译器尚将两类 C 混合检查，按类型分流是待同步的实现差异，不能把本文决议视为该实现已经通过验收。
+已接受的编译约定：链长计生效版本数（本例 v1–v4 为 4，不计全部 7 个操作）；`rule_state` 总是完整对象；`refund_goods = order.paid_cents` 是已决定的既有整笔商品退款行为。模型 ID、`render.max_gold_similarity`、难度障碍数上限在 pilot 前保持 `null`，不将未定阈值作为门禁；YAML 中含冒号的 `signature` 必须加引号。最小编译器已按 C 的 `kind` 分流静态检查：非空 `invalidate` 推导为 `premise_invalidation`，否则为 `world_trigger`；缺失适用错解按零证据处理。该离线检查不代表后续模型或 Docker 验收。
 
 ### 3.5 QA 配置项（建议默认，均可改）
 
