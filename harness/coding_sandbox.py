@@ -12,11 +12,11 @@ from .budget_guard import pages
 from .stage1_errors import EnvError
 
 
-def command(args, timeout=120, max_bytes=65536):
+def command(args, timeout=120, max_bytes=65536, cwd=None):
     # Capture on disk, read a bounded prefix; never expose unbounded tool output.
     try:
         with tempfile.TemporaryFile() as out:
-            result = subprocess.run(args, stdout=out, stderr=subprocess.STDOUT, timeout=timeout)
+            result = subprocess.run(args, stdout=out, stderr=subprocess.STDOUT, timeout=timeout, cwd=cwd)
             total = out.tell(); out.seek(0)
             data = out.read(max_bytes)
         return {'returncode':result.returncode, 'text':data.decode(errors='replace'),
@@ -116,7 +116,7 @@ class Sandbox:
             control = Path(tmp)
             shutil.copytree(tests, control/'tests')
             shutil.copyfile(Path(__file__).with_name('judge_proxy.py'), control/'judge_proxy.py')
-            config = dict(worker=self.worker, snapshot=self.snapshot(), packages=sorted(
+            config = dict(worker=self.worker, infrastructure_marker=str(control/'infrastructure.json'), snapshot=self.snapshot(), packages=sorted(
                 p.name for p in self.repo.iterdir() if p.is_dir() and (p/'__init__.py').exists()))
             (control/'conftest.py').write_text('import judge_proxy\njudge_proxy.install('+repr(config)+')\n')
             target = control/'tests'/test_name if test_name else control/'tests'
@@ -124,9 +124,11 @@ class Sandbox:
             result = command(['env','PYTEST_DISABLE_PLUGIN_AUTOLOAD=1', 'PYTHONPATH='+str(control),
                 sys.executable, '-B', '-m', 'pytest', '-q', '-p', 'no:cacheprovider',
                 '--rootdir='+str(control), '--confcutdir='+str(control),
-                '--junitxml='+str(xml), str(target)], timeout=120)
+                '--junitxml='+str(xml), str(target)], timeout=120, cwd=control)
             if report is not None:
                 Path(report).with_suffix('.pytest.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
+            if (control/'infrastructure.json').exists():
+                raise EnvError('Docker judge transport failed: '+(control/'infrastructure.json').read_text())
             if not xml.is_file(): raise EnvError('judge XML read failed; pytest output: '+result['text'][-1200:])
             xml_text=xml.read_text()
             if report is not None: Path(report).write_text(xml_text)
@@ -140,10 +142,13 @@ class Sandbox:
         result.update(collected=len(cases), failed=sum(c.find('failure') is not None for c in cases),
                       errors=sum(c.find('error') is not None for c in cases),
                       skipped=sum(c.find('skipped') is not None for c in cases))
-        if result['errors'] or not cases or result['returncode'] not in (0,1):
-            raise EnvError('judge collection/runtime infrastructure failure: '+result['text'][-1200:])
+        result['xml'] = xml_text
+        result['candidate_error'] = ('collection' if result['errors'] or not cases else
+            'execution' if 'judge_proxy.CandidateError:' in result['text'] or result['returncode'] not in (0,1) else None)
+        if result['candidate_error']:
+            result['returncode'] = result['returncode'] or 1
         result['failed_tests'] = sorted(c.attrib.get('classname','')+'::'+c.attrib['name'] for c in cases
-            if c.find('failure') is not None)
+            if c.find('failure') is not None or c.find('error') is not None)
         result['passed_tests'] = sorted(c.attrib.get('classname','')+'::'+c.attrib['name'] for c in cases
             if all(c.find(k) is None for k in ('failure','error','skipped')))
         return result

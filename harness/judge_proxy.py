@@ -43,8 +43,32 @@ except BaseException:
     emit({'error':traceback.format_exc()})
 '''
 
+class InfrastructureError(Exception):
+    def __init__(self, message):
+        marker=os.environ.get('CTM_INFRASTRUCTURE_MARKER')
+        if marker:
+            with open(marker,'w') as stream: json.dump({'error':message},stream)
+        super().__init__(message)
+
+
 class CandidateError(Exception):
     pass
+
+
+def start_worker(*args, **kwargs):
+    try:
+        return subprocess.Popen(*args, **kwargs)
+    except OSError as exc:
+        raise InfrastructureError('Docker process unavailable: '+str(exc)) from None
+
+
+def check_transport(worker):
+    try:
+        result=subprocess.run(['docker','exec',worker,'true'],capture_output=True,timeout=10)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise InfrastructureError('Docker transport probe failed: '+str(exc)) from None
+    if result.returncode:
+        raise InfrastructureError('Docker transport probe failed: '+result.stderr[:4096].decode(errors='replace'))
 
 
 def invoke(worker, module, name, args, kwargs):
@@ -56,14 +80,20 @@ def invoke(worker, module, name, args, kwargs):
         return value
     payload=dict(module=module,name=name,args=[encode(v) for v in args],
                  kwargs={k:encode(v) for k,v in kwargs.items()})
-    with tempfile.TemporaryFile(mode='w+b') as evidence, subprocess.Popen(['docker','exec','-i',worker,'timeout','60','python','-c',RUNNER],
+    with tempfile.TemporaryFile(mode='w+b') as evidence, start_worker(['docker','exec','-i',worker,'timeout','60','python','-c',RUNNER],
                           stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=evidence,
                           text=True) as proc:
-        proc.stdin.write(json.dumps(payload)+'\n'); proc.stdin.flush()
+        try:
+            proc.stdin.write(json.dumps(payload)+'\n'); proc.stdin.flush()
+        except BrokenPipeError:
+            check_transport(worker)
+            raise CandidateError('candidate closed input pipe') from None
         deadline=time.monotonic()+65
         buffer=b''
         try:
             while True:
+                if time.monotonic() >= deadline:
+                    raise CandidateError('candidate runtime timeout')
                 while b'\n' not in buffer:
                     with selectors.DefaultSelector() as selector:
                         selector.register(proc.stdout,selectors.EVENT_READ)
@@ -72,7 +102,9 @@ def invoke(worker, module, name, args, kwargs):
                     chunk=os.read(proc.stdout.fileno(),65536)
                     if not chunk:
                         evidence.seek(0)
-                        raise CandidateError('candidate missing JSON output: '+evidence.read(4096).decode(errors='replace'))
+                        raw=evidence.read(4096).decode(errors='replace')
+                        check_transport(worker)
+                        raise CandidateError('candidate missing JSON output: '+raw)
                     buffer+=chunk
                     if len(buffer)>1048576:
                         raise CandidateError('candidate oversized JSON output')
@@ -86,7 +118,11 @@ def invoke(worker, module, name, args, kwargs):
                         raise CandidateError('candidate unknown callback')
                     try: reply={'value':callbacks[index](*result['args'],**result['kwargs'])}
                     except Exception as exc: reply={'error':str(exc)}
-                    proc.stdin.write(json.dumps(reply)+'\n'); proc.stdin.flush()
+                    try:
+                        proc.stdin.write(json.dumps(reply)+'\n'); proc.stdin.flush()
+                    except BrokenPipeError:
+                        check_transport(worker)
+                        raise CandidateError('candidate closed callback pipe') from None
                     continue
                 if 'error' in result: raise CandidateError(str(result['error']))
                 if set(result)!={'value'}: raise CandidateError('candidate invalid response')
@@ -97,6 +133,7 @@ def invoke(worker, module, name, args, kwargs):
 
 
 def install(config):
+    os.environ['CTM_INFRASTRUCTURE_MARKER']=config['infrastructure_marker']
     class Finder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
         def find_spec(self, fullname, path=None, target=None):
             if fullname.split('.')[0] in config['packages']:

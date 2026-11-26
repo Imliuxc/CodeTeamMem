@@ -111,6 +111,8 @@ def prepare_case(project, case, *, open_workspace=None, output=None):
                 hidden = box.judge(task['hidden_tests'], test_name=task['test_files'][ctx])
             if public['returncode'] or public['skipped'] or hidden['skipped']:
                 raise ValueError(f'public tests or completeness failed: {case}/{overlay}/{ctx}')
+            if hidden.get('candidate_error') or hidden.get('errors'):
+                raise ValueError(f'candidate error is not a killed business rule: {case}/{overlay}/{ctx}')
             failed = hidden['failed'] > 0
             checks.append(dict(solution=overlay or 'base', context=ctx, public=public, hidden=hidden))
             if overlay == 'reference' and failed:

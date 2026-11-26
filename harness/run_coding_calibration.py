@@ -219,17 +219,16 @@ def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor,
                 imports=task.get('smoke_imports',[])
                 if imports:
                     smoke=sandbox.exec(['python','-c',';'.join('import '+m for m in imports)])
-                    if smoke['returncode'] in (1,124):
-                        return {'outcome':'model_wrong','turns':turn,'log':log,'reason':'candidate import/runtime failure','smoke':smoke}
                     if smoke['returncode']:
-                        from .stage1_errors import EnvError
-                        raise EnvError('candidate import probe infrastructure failure')
+                        if hasattr(sandbox, 'checked'):
+                            sandbox.checked(['docker','exec',sandbox.worker,'true'])
+                        return {'outcome':'model_wrong','turns':turn,'log':log,'reason':'candidate import/runtime failure','smoke':smoke}
                 result = sandbox.judge(task['hidden_tests'],test_name=task['test_files'][context])
-                ok = result['returncode']==0 and result['failed']==0 and not result['skipped']
+                ok = result['returncode']==0 and result['failed']==0 and not result.get('errors',0) and not result.get('candidate_error') and not result['skipped']
                 if ok and task.get('require_base_tests'):
                     public = sandbox.judge(task['hidden_tests'],base=True)
                     result['public_tests'] = public
-                    ok = public['returncode']==0 and public['failed']==0 and not public['skipped']
+                    ok = public['returncode']==0 and public['failed']==0 and not public.get('errors',0) and not public.get('candidate_error') and not public['skipped']
                 return {'outcome':'pass' if ok else 'model_wrong','turns':turn,'log':log,'judge':result,'semantic_modified':semantic_state(repo,task['writable_paths'])!=initial_state,'no_change_reason':args.get('reason') if finish_warned else None}
             if name == 'list':
                 output = {'text':'\n'.join(str(p.relative_to(repo)) for p in sorted(repo.rglob('*')) if p.is_file())};source=('list',)
@@ -258,7 +257,12 @@ def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor,
                 result = sandbox.exec(row['test_command'])
                 # Use trusted judge's base-node identities for progress, never stdout claims.
                 verified = sandbox.judge(task['hidden_tests'],base=True)
-                passed = verified['passed_tests']; output = result
+                row['judge'] = verified
+                passed = verified['passed_tests']; output = dict(result)
+                if verified.get('candidate_error') or verified.get('errors') or verified['returncode']:
+                    output.update(returncode=verified['returncode'] or 1,
+                                  text=verified.get('text',result.get('text','')),
+                                  candidate_error=verified.get('candidate_error'))
             elif name == 'page':
                 feedback = pager.get(args['output_id'],args['page']); output = None
                 source=pager.sources[args['output_id']]
