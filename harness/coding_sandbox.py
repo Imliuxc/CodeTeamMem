@@ -95,7 +95,27 @@ class Sandbox:
                 time.sleep(0.1)
             raise EnvError('external world service did not become ready: '+result['text'][-1000:])
         except Exception:
+            self.capture_startup_diagnostics()
             self.close(); raise
+
+    def capture_startup_diagnostics(self):
+        """Capture only this sandbox's resources, before cleanup removes evidence."""
+        probes = {
+            'world_logs': ['docker', 'logs', '--tail', '200', self.service],
+            'world_state': ['docker', 'inspect', '--format', '{{json .State}}', self.service],
+            'world_networks': ['docker', 'inspect', '--format', '{{json .NetworkSettings.Networks}}', self.service],
+            'worker_networks': ['docker', 'inspect', '--format', '{{json .NetworkSettings.Networks}}', self.worker],
+            'network_endpoints': ['docker', 'network', 'inspect', '--format', '{{json .Containers}}', self.network],
+        }
+        evidence = {'service': self.service, 'worker': self.worker, 'network': self.network}
+        for name, args in probes.items():
+            try:
+                evidence[name] = command(args, timeout=10, max_bytes=32768)
+            except Exception as exc:
+                evidence[name] = {'capture_error': type(exc).__name__}
+        self.startup_diagnostics = evidence
+        print('SANDBOX_STARTUP_DIAGNOSTICS ' + json.dumps(evidence, ensure_ascii=False),
+              file=sys.stderr, flush=True)
 
     def exec(self, args, timeout=60):
         return command(['docker','exec',self.worker,'timeout',str(timeout),*args], timeout=timeout+5)
