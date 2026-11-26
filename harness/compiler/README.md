@@ -32,3 +32,7 @@ PYTHONPATH=.. python3 -m benchmark4.harness.compiler --project datasets/refund_v
 7. 金额候选空间可配置，当前采用门槛前/等于/后的等价类覆盖比较逻辑。若扩展内核到其他分段或连续逻辑，必须扩展生成器；空间中无证据按失败处理，不能推断全输入空间不可区分。
 8. skeleton 只含结构要点，不渲染对话。evidence 使用 log，不伪造 pytest 执行输出；implement 保存模板源码的真实 unified diff，首版从空文件开始。历史引用仅来自 history ID。噪声按项目配置生成同一模板，尚未多样化。
 9. 本次仅允许新增文件，因此长期规则写在此新增 README；未修改仓库已有 README。Stage 2–5 的配置仅声明、不执行；repo_base、模型验证、人工 Gate 0、中立性行为探针、反平衡兄弟题不在此范围。
+
+## Batch 2b-1 更新
+
+现在可由 `factory --project ... --action check` 编译并运行公开底座中立性检查；Stage 2/3 原生读取编译产物。指纹扩展至 domain repo_base、harness Python 执行代码及执行配置。原文第 9 条的“Stage 2–5 均未执行、repo_base 不在范围”仅描述上一批：本批范围、判分分母、证据规则与明确 deviations 见 [V2_NOTES.md](../V2_NOTES.md)。模型配置仍为 null，实际模型及 Docker 结果未验证。

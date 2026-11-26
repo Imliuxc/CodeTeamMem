@@ -1,0 +1,140 @@
+"""Mock-only V2 Coding admission and host comparison tests."""
+import contextlib
+import json
+from pathlib import Path
+import shutil
+import tempfile
+
+import pytest
+from benchmark4.harness import v2_coding as coding
+from benchmark4.harness.budget_guard import BudgetGuard
+from benchmark4.harness.compiler import ROOT
+from benchmark4.harness.judge_proxy import CandidateError, InfrastructureError
+from benchmark4.harness.stage1_errors import EnvError
+from benchmark4.harness.stage1_provider import Utf8BoundTokenizer
+from benchmark4.harness.v2_project import V2Project
+
+
+@pytest.fixture
+def project(tmp_path):
+    target = tmp_path/'refund_v2'
+    shutil.copytree(ROOT/'datasets/refund_v2', target,
+                    ignore=shutil.ignore_patterns('artifacts', 'cases', '__pycache__'))
+    config = tmp_path/'construction.yaml'
+    import yaml
+    value = yaml.safe_load((ROOT/'harness/construction.yaml').read_text())
+    value['code_probe']['runs'] = 1
+    value['qa']['repeats'] = 1
+    config.write_text(yaml.safe_dump(value))
+    return V2Project(target/'project.yaml', construction=config)
+
+
+class MockBox:
+    def __init__(self, repo): self.repo = repo.resolve()
+    def invoke(self, module, name, args, kwargs):
+        namespace = {}
+        try:
+            exec((self.repo/'refunds/returns.py').read_text(), namespace)
+            return namespace[name](*args, **kwargs)
+        except Exception as exc:
+            raise CandidateError(type(exc).__name__ + ': ' + str(exc)) from exc
+    def judge(self, tests, **kwargs):
+        return dict(returncode=0, failed=0, skipped=0, errors=0, collected=1, passed_tests=['interface'])
+    def exec(self, args): return dict(returncode=0, text='')
+    def sync_file(self, path): pass
+
+
+@contextlib.contextmanager
+def mock_workspace(project, case, context, overlay=None):
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)/'repo'
+        shutil.copytree(project.repo, repo)
+        if overlay: (repo/'refunds/returns.py').write_text(overlay)
+        yield MockBox(repo)
+
+
+def test_reference_wrong_paths_and_transformations(project):
+    case = 'clawback_01'
+    task, hidden = coding.build_task(project, case)
+    data, slot = project.compiled[case], project.inputs[case]['slot']
+    assert len(hidden['cases']) == sum(r['set'] == 'hidden' for r in data['instances'])
+    assert task['coding_role'] == 'dev_frontend'
+    assert hidden['metamorphic'] == ['rename_ids', 'reorder_fields']
+    for context in task['contexts']:
+        with mock_workspace(project, case, context, data['impls']['reference']) as box:
+            result = coding.judge(box, task, hidden, data, slot, context)
+        assert result['resolved'] and result['regression_passed']
+    for path, spec in data['wrong_paths'].items():
+        for context in spec['relevant_contexts']:
+            with mock_workspace(project, case, context, data['impls'][path]) as box:
+                result = coding.judge(box, task, hidden, data, slot, context)
+            assert not result['resolved']
+            assert path in result['matching_wrong_paths']
+            assert result['candidate_error'] is None
+
+
+def test_id_memorization_regression_and_errors(project):
+    case = 'clawback_01'
+    task, hidden = coding.build_task(project, case)
+    data, slot = project.compiled[case], project.inputs[case]['slot']
+    expected = {r['id']: r['expected'] for r in hidden['cases'] if r['context'] == 'A'}
+    source = 'def settle_return(order, world):\n    return ' + repr(expected) + ".get(order['id'], {'refund_goods': 0, 'clawback': 0})\n"
+    with mock_workspace(project, case, 'A', source) as box:
+        result = coding.judge(box, task, hidden, data, slot, 'A')
+    assert not result['resolved']
+    assert any(':rename_ids' in f for f in result['failed_ids'])
+    with mock_workspace(project, case, 'A', 'bad python!') as box:
+        result = coding.judge(box, task, hidden, data, slot, 'A')
+    assert result['candidate_error'] == 'syntax'
+    assert not result['regression_passed']
+    class Broken:
+        def invoke(self, *args): raise InfrastructureError('transport')
+    with pytest.raises(EnvError, match='transport'):
+        coding.judge(Broken(), task, hidden, data, slot, 'A')
+
+
+def test_stage3_mock_gate(project, monkeypatch):
+    from benchmark4.harness import v2_neutrality
+    monkeypatch.setattr(v2_neutrality, 'check_neutrality', lambda *args: dict(passed=True, checks=[]))
+    def provider(prompt, *, max_output):
+        envelope = json.loads(prompt)
+        header = json.loads(envelope['input'][0]['content'])
+        if len(envelope['input']) > 1:
+            action = dict(tool='finish', arguments={})
+        else:
+            source = project.compiled['clawback_01']['impls']['reference' if header['team_record'] else 'public_default']
+            action = dict(tool='write', arguments=dict(path='refunds/returns.py', content=source))
+        return dict(text=json.dumps(action), usage_tokens=1)
+    result = coding.stage3(project, 'clawback_01', provider, Utf8BoundTokenizer(),
+                           BudgetGuard(1000000, enabled=True), mock_workspace)
+    assert result['passed'] and result['complete']
+    assert all(value == 1 for value in result['scores']['oracle_rule'].values())
+    assert all(value == 0 for value in result['scores']['code_probe'].values())
+    assert (project.case_dir('clawback_01')/'stage3_report.json').is_file()
+
+
+def test_preflight_rejects_unresolved_reference(project, monkeypatch):
+    from benchmark4.harness import v2_neutrality
+    monkeypatch.setattr(v2_neutrality, 'check_neutrality', lambda *args: dict(passed=True, checks=[]))
+    @contextlib.contextmanager
+    def corrupt(project, case, context, overlay=None):
+        with mock_workspace(project, case, context, overlay) as box:
+            if overlay == project.compiled[case]['impls']['reference']:
+                (box.repo/'refunds/returns.py').write_text('def settle_return(order, world):\n return {"refund_goods": -1, "clawback": 0}\n')
+            yield box
+    result = coding.preflight(project, 'clawback_01', corrupt)
+    assert not result['passed']
+    assert not result['checks']['reference']
+
+
+def test_budget_stop_archives_incomplete_report(project, monkeypatch):
+    from benchmark4.harness import v2_neutrality
+    from benchmark4.harness.budget_guard import BudgetExceeded
+    monkeypatch.setattr(v2_neutrality, 'check_neutrality', lambda *args: dict(passed=True, checks=[]))
+    def provider(*args, **kwargs): raise AssertionError('budget must refuse before model call')
+    with pytest.raises(BudgetExceeded):
+        coding.stage3(project, 'clawback_01', provider, Utf8BoundTokenizer(),
+                      BudgetGuard(1, enabled=True), mock_workspace)
+    report = json.loads((project.case_dir('clawback_01')/'stage3_report.json').read_text())
+    assert not report['complete'] and not report['gate']['passed']
+    assert report['stop']['outcome'] == 'budget_stop'

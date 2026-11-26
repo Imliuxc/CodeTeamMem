@@ -321,7 +321,7 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project',required=True,type=Path)
     parser.add_argument('--action',choices=['check','preflight','review','run','lock'],default='check')
-    parser.add_argument('--stage',type=int,choices=range(1,5))
+    parser.add_argument('--stage',type=int,choices=range(1,6))
     parser.add_argument('--model',default=os.getenv('CODETEAMMEM_MODEL'))
     parser.add_argument('--qa-from',help='replay verified QA from this project version')
     parser.add_argument('--budget',type=int)
@@ -329,6 +329,16 @@ def main(argv):
     parser.add_argument('--repeats',type=int,default=3)
     parser.add_argument('--approve')
     args = parser.parse_args(argv)
+    if 'domain' in read(args.project):
+        from .v2_project import V2Project
+        from .v2_factory import run_project as run_v2
+        project = V2Project(args.project)
+        result = run_v2(project,args.action,stage=args.stage,budget=args.budget,
+                        workers=args.workers,approval=args.approve)
+        print(json.dumps(result,ensure_ascii=False,indent=2))
+        return result
+    if args.stage == 5:
+        parser.error('legacy projects have four stages')
     project = Project(args.project,args.model)
     if args.action=='run' and not args.model:
         parser.error('real runs require a configured model')

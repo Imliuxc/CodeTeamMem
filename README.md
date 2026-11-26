@@ -253,3 +253,7 @@ Mock 演示与已有产物校验/回放严格区分；Stage 3 的 LOCKED 只表�
 ### 2026-11-26：候选错误的计分口径（I2）
 
 判定依据为候选执行原始输出及可信判题 XML：候选语法、导入、运行、测试收集错误返回业务失败 `model_wrong`，`test_base` 先将原始错误作为可修复反馈，最终提交仍失败则保留在 QA–Coding 配对分母并继续后续试次。XML `error`、空收集不再直接解释为基础设施故障；原始 XML 与输出随结果保留。Docker 连接/启动/传输失败及缺失或损坏 XML 属于 `env_error`，单独报告，不进业务分母。这是执行结果分类，不推断记忆失败原因。准备阶段另拒绝带候选错误的错解，不能以导入崩溃冒充指定业务断言被击中。
+
+### 2026-11-26：V2 Batch 2b-1（离线实现）
+
+新增 V2 项目 Stage 1 编译/中立性检查、Stage 2 QA 设计验证与只读审查、Stage 3 宿主机 Coding 判题及无模型 preflight 入口。保留旧 refund_project/refund_four。V2 Stage 4–5 暂未实现，真实模型配置保持 null；本批只用 mock provider/sandbox 验证流程，不作为模型测量。长期判分标准、统计分母、证据处理、Gate 与设计歧义的解释统一见 [harness/V2_NOTES.md](harness/V2_NOTES.md)。
