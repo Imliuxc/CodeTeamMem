@@ -1,0 +1,155 @@
+from copy import deepcopy
+from pathlib import Path
+import subprocess
+import sys
+
+import pytest
+import yaml
+
+from benchmark4.harness.compiler import ROOT, compile_design, compile_project, fingerprint, load_inputs, load_kernel
+from benchmark4.harness.compiler.checks import check
+from benchmark4.harness.compiler.instances import SETS, answer
+
+PROJECT = ROOT / 'datasets/refund_v2/project.yaml'
+
+
+@pytest.fixture
+def inputs():
+    return load_inputs(PROJECT, 'clawback_01')
+
+
+@pytest.fixture
+def design(inputs):
+    return compile_design(**inputs)
+
+
+def failed(report):
+    return {c['name'] for c in report['checks'] if not c['passed']}
+
+
+def recheck(inputs, design):
+    return check(inputs['recipe'], inputs['project'], inputs['domain'], inputs['slot'], inputs['config'],
+                 design['timeline'], design['contexts'], design['wrong_paths'], design['instances'], design['skeleton'])
+
+
+@pytest.mark.parametrize('context,amounts,frozen,expected', [
+    ('A', (12000, 9000, 11000), False, 800),
+    ('A', (10000, 10000, 10000), False, 800),
+    ('C1', (10000, 12000, 9000), False, 800),
+    ('C2', (9500, 9000, 9000), True, 800),
+    ('C2', (9500, 9000, 9000), False, 0),
+])
+def test_hand_computed_R5101_to_R5105(inputs, design, context, amounts, frozen, expected):
+    order = dict(zip(('paid_cents', 'store_list_cents', 'settled_cents'), amounts), frozen=frozen)
+    c = design['contexts'][context]
+    assert load_kernel(inputs['slot']['_kernel_path'])(order, c['world'], c['rule_state'], inputs['slot']['constants']) == expected
+
+
+def test_rule_states(design):
+    final = dict(basis='store_list', boundary='le', on_stop='frozen_keep')
+    assert [v['source_event'] for v in design['timeline']['versions']] == ['e1', 'e2', 'e5', 'e6']
+    for name in ('A', 'B', 'C2'):
+        assert design['contexts'][name]['rule_state'] == final
+    assert design['contexts']['C1']['rule_state'] == {**final, 'basis': 'paid'}
+    assert design['contexts']['C1']['world']['subsidy_active'] is False
+    assert design['contexts']['C2']['world']['carrier_bills'] is False
+    assert design['static_check']['passed']
+
+
+def test_every_implementation_on_every_instance(inputs, design):
+    kernel = load_kernel(inputs['slot']['_kernel_path'])
+    states = {v['version']: v['state'] for v in design['timeline']['versions']}
+    for name, source in design['impls'].items():
+        assert '#' not in source
+        namespace = {}
+        exec(compile(source, name, 'exec'), namespace)
+        for row in design['instances']:
+            c = design['contexts'][row['context']]
+            if name == 'reference':
+                expected = kernel(row['order'], c['world'], c['rule_state'], inputs['slot']['constants'])
+            elif name in states:
+                expected = kernel(row['order'], c['world'], states[name], inputs['slot']['constants'])
+            else:
+                expected = answer(kernel, inputs['slot'], design['wrong_paths'][name], row['order'], c['world'])
+            result = namespace['settle_return'](row['order'], c['world'])
+            assert result == {'refund_goods': row['order']['paid_cents'], 'clawback': expected}
+
+
+def test_only_pm_holds_content_fails(inputs):
+    for e in inputs['recipe']['evolution_chain']:
+        for key in ('proposed_by', 'premise_by', 'evidence_by'):
+            if key in e:
+                e[key] = 'pm_lead'
+    assert 'no_single_role_covers_any_point' in failed(compile_design(**inputs)['static_check'])
+
+
+def test_unobservable_version_fails(inputs):
+    inputs['recipe']['evolution_chain'][1]['set'] = {'basis': 'paid'}
+    assert 'every_version_observable' in failed(compile_design(**inputs)['static_check'])
+
+
+def test_C_equal_previous_version_rejected(inputs):
+    inputs['slot']['premises']['P_subsidy']['governs'] = ['basis', 'boundary', 'on_stop']
+    inputs['slot']['premises']['P_subsidy']['fallback'] = dict(inputs['slot']['public_default'])
+    assert 'C_variants_discriminating' in failed(compile_design(**inputs)['static_check'])
+
+
+def test_overlap_fails(inputs, design):
+    a = next(r for r in design['instances'] if r['set'] == 'history')
+    b = next(r for r in design['instances'] if r['set'] == 'qa')
+    b['id'] = a['id']
+    assert 'instance_sets_disjoint' in failed(recheck(inputs, design))
+
+
+def test_B_relevant_change_fails(inputs):
+    inputs['recipe']['contexts']['B']['world_extra'] = {'carrier_bills': False}
+    assert 'B_unchanged' in failed(compile_design(**inputs)['static_check'])
+
+
+def test_coverage_config_and_determinism(inputs):
+    inputs['config']['instances']['min_discriminating_per_wrong'] = 7
+    a, b = compile_design(**inputs), compile_design(**inputs)
+    assert a == b
+    assert a['static_check']['passed']
+    detail = next(c['detail'] for c in a['static_check']['checks'] if c['name'] == 'every_wrong_path_caught')
+    assert set(detail) == set(SETS)
+    assert all(n >= 7 for cs in detail.values() for ns in cs.values() for n in ns.values())
+    inputs['config']['seed'] += 1
+    assert compile_design(**inputs)['instances'] != a['instances']
+
+
+def test_cannot_trust_stored_answers(inputs, design):
+    design['instances'] = [r for r in design['instances'] if r['context'] != 'C2']
+    assert {'every_wrong_path_caught', 'C_variants_discriminating'} <= failed(recheck(inputs, design))
+
+
+def copy_project(tmp_path, inputs):
+    (tmp_path / 'recipes').mkdir()
+    (tmp_path / 'project.yaml').write_text(yaml.safe_dump(inputs['project']))
+    (tmp_path / 'recipes/clawback_01.yaml').write_text(yaml.safe_dump(inputs['recipe']))
+    return tmp_path / 'project.yaml'
+
+
+def test_versioning_and_no_overwrite(tmp_path, inputs):
+    project = copy_project(tmp_path, inputs)
+    first = fingerprint(project)
+    results = compile_project(project)
+    dest = Path(results[0]['path'])
+    before = {p.relative_to(dest): p.read_bytes() for p in dest.rglob('*') if p.is_file()}
+    assert compile_project(project) == results
+    assert before == {p.relative_to(dest): p.read_bytes() for p in dest.rglob('*') if p.is_file()}
+    config = tmp_path / 'construction.yaml'
+    inputs['config']['seed'] += 1
+    config.write_text(yaml.safe_dump(inputs['config']))
+    assert fingerprint(project, config) != first
+    (dest / 'timeline.json').write_text('{}')
+    with pytest.raises(ValueError, match='Refusing to overwrite'):
+        compile_project(project)
+
+
+def test_cli_failure(tmp_path, inputs):
+    inputs['recipe']['evolution_chain'][1]['approved_by'] = 'dev_backend'
+    project = copy_project(tmp_path, inputs)
+    result = subprocess.run([sys.executable, '-B', '-m', 'benchmark4.harness.compiler', '--project', str(project), '--case', 'clawback_01'], capture_output=True, text=True)
+    assert result.returncode != 0
+    assert 'approve_only_by_pm_lead' in result.stdout

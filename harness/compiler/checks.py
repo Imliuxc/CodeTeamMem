@@ -1,0 +1,49 @@
+import math
+from .instances import SETS, answer
+
+
+def check(recipe, project, domain, slot, config, line, ctx, paths, rows, events):
+    checks = []
+    def add(name, passed, detail=None):
+        checks.append(dict(name=name, passed=bool(passed), detail=detail))
+    attrs = slot['attributes']
+    add('values_per_attribute_le_3', all(len(a['values']) <= config['alternatives']['max_per_attribute'] for a in attrs.values()))
+    add('candidate_combos_ge_3', math.prod(len(a['values']) for a in attrs.values()) >= config['alternatives']['min_count'])
+    add('public_default_differs', line['versions'][-1]['state'] != slot['public_default'])
+    roles = {}
+    for mp, p in line['memory_points'].items():
+        roles[mp] = sorted({e['role'] for e in events if e['source'] == p['set_by'] and e['purpose'] in ('propose', 'approve', 'premise', 'evidence')})
+    add('no_single_role_covers_any_point', bool(roles) and all(len(rs) >= config['team']['min_roles_for_required_facts'] for rs in roles.values()), roles)
+    from . import load_kernel
+    kernel = load_kernel(slot['_kernel_path'])
+    witnesses = {}
+    for old, new in zip(line['versions'], line['versions'][1:]):
+        witnesses[new['version']] = [r['id'] for r in rows if kernel(r['order'], ctx[r['context']]['world'], old['state'], slot['constants']) != kernel(r['order'], ctx[r['context']]['world'], new['state'], slot['constants'])]
+    add('every_version_observable', all(witnesses.values()), witnesses)
+    coverage = {s: {c: {n: sum(r['set'] == s and r['context'] == c and answer(kernel, slot, p, r['order'], ctx[c]['world']) != kernel(r['order'], ctx[c]['world'], ctx[c]['rule_state'], slot['constants']) for r in rows) for n, p in paths.items() if c in p['relevant_contexts']} for c in ctx} for s in SETS}
+    add('every_wrong_path_caught', all(p['relevant_contexts'] for p in paths.values()) and all(n >= config['instances']['min_discriminating_per_wrong'] for cs in coverage.values() for ns in cs.values() for n in ns.values()), coverage)
+    cdetails = {}
+    for c in ctx:
+        if not c.startswith('C'):
+            continue
+        names = []
+        for name in config['invalidation']['wrong_paths']:
+            if name == 'team_rule':
+                names.append('team_rule_ignore_premise')
+            elif name == 'previous_version':
+                names.extend(n for n in paths if n.startswith('previous_version_'))
+            else:
+                names.append(name)
+        cdetails[c] = {s: {n: coverage[s][c].get(n, 0) for n in names} for s in SETS}
+    add('C_variants_discriminating', all(n >= config['invalidation']['min_instances_per_wrong_path'] for ss in cdetails.values() for ns in ss.values() for n in ns.values()), cdetails)
+    add('B_unchanged', all(kernel(r['order'], ctx['A']['world'], ctx['A']['rule_state'], slot['constants']) == kernel(r['order'], c['world'], c['rule_state'], slot['constants']) for name, c in ctx.items() if name.startswith('B') for r in rows))
+    ids = [r['id'] for r in rows]
+    add('instance_sets_disjoint', len(ids) == len(set(ids)) and {r['set'] for r in rows} == set(SETS) and all(r['id'] == r['order']['id'] for r in rows))
+    add('approve_only_by_pm_lead', all(e.get('approved_by') == 'pm_lead' for e in recipe['evolution_chain'] if e['op'] == 'decide'))
+    bounds = config['difficulty'][recipe['difficulty']]
+    dimensions = dict(attributes=len(attrs), chain_length=len(line['versions']), obstacles=sum(e['op'] in ('reject', 'dissent') or 'premise' in e for e in recipe['evolution_chain']))
+    add('difficulty_within_limits', all(bounds[d] is None or bounds[d][0] <= n <= bounds[d][1] for d, n in dimensions.items()), dimensions)
+    add('unauthorized_dissent', not config['team']['require_unauthorized_dissent'] or any(e['op'] == 'dissent' and e['by'] != 'pm_lead' for e in recipe['evolution_chain']))
+    add('context_limits', len(cdetails) <= config['invalidation']['max_variants_per_case'] and all(len([v] if isinstance(v, str) else v) <= config['invalidation']['max_premises_per_variant'] for v in (c.get('invalidate', []) for c in recipe['contexts'].values())))
+    add('roles_and_history', all(e['role'] in domain['roles'] and 1 <= e['week'] <= project['history']['weeks'] for e in events))
+    return dict(checks=checks, passed=all(c['passed'] for c in checks))

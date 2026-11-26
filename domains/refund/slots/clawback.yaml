@@ -1,0 +1,24 @@
+slot: clawback
+decision: 退货时向用户追回多少运费（分）
+entry_point: refunds.returns.settle_return
+attributes:
+  basis:
+    values: [paid, store_list, settled]
+    phrases: {paid: 按实付金额判断, store_list: 按自营商品原标价判断, settled: 按结算价判断}
+  boundary:
+    values: [lt, le]
+    phrases: {lt: 低于门槛才追回, le: 不超过门槛（含等于）都追回}
+  on_stop:
+    values: [all_zero, frozen_keep]
+    phrases: {all_zero: 承运商停收时全部免追回, frozen_keep: 承运商停收时新单免追回、冻结老单照原规则}
+constants: {threshold: 10000, fee: 800}
+public_default: {basis: paid, boundary: lt, on_stop: all_zero}
+premises:
+  P_subsidy:
+    text: 平台补贴部分不应计入追回基数
+    world_var: subsidy_active
+    holds_when: true
+    governs: [basis]
+    fallback: {basis: paid}
+    fallback_public_text: 无平台补贴时，追回基数按实付金额判断
+kernel: kernels/clawback.py

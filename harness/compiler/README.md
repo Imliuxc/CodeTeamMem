@@ -1,0 +1,33 @@
+# V2 Stage 0 / Stage 1 最小编译器
+
+规格来源：[设计 §1.8、§3.4–3.5](../../DESIGN_V2.md)、[示例 §0–3、§8.3](../../DESIGN_V2_EXAMPLE.md)。只编译 clawback 类型，不调用模型、网络、Docker，不读 `.env`，不兼容旧 seed。入口：
+
+```sh
+PYTHONPATH=.. python3 -m benchmark4.harness.compiler --project datasets/refund_v2/project.yaml --case clawback_01
+```
+
+输入为项目、项目列出的全部配方、所引用 domain/slot/kernel/issue、construction 和 compiler 目录源文件（排除 `__pycache__`）。对排序后的逻辑路径、长度、文件字节计算 SHA256；路径不含机器绝对路径。任何输入修改生成新目录，同指纹重复执行逐字节核对已有产物，拒绝覆盖不同内容。配置 seed 控制实例选择和中性十六进制 ID。
+
+## 判断规则和证据口径
+
+- 标准答案来自内核。四批 history/validation/qa/hidden 的 ID 全局唯一，订单中的 ID 必须一致；允许不同实体的金额相同。无模型准确率、论文指标或因果归因。
+- 候选数为属性候选的笛卡尔积。工程合理性仍属于人工 Gate 0，程序不声称已经证明。
+- 候选订单空间为配置的门槛偏移量的三金额笛卡尔积 × frozen_values。错解适用情境必须符合声明范围，并在该空间内存在与正确结果不同的订单；结果写入 wrong_paths 的 relevant_contexts。例如 dissent_paid 在 C1 与正确答案相同，不能当作该情境中的错解。
+- 每批独立补充实例，直到每个适用的（情境、错解）达到 min_discriminating_per_wrong；C 采用该值与 invalidation 门槛的较大值。配置的四批 count 是最小总量而非上限。重复数值使用不同实体 ID，不能解释为独立模型试次。
+- 静态报告 coverage 的分母是该批、该情境所有实例，分子是重算内核后的不同结果数。wrong_answers 只列错误输出，不把缺失标签视为正确。C 变体额外强制检查四类答法及每一个历史版本，缺失计 0，未达门槛拒绝整个编译结果；不会静默丢弃 C。
+- 每个 MP 的必要角色由最后确立它的 source 操作的 propose/approve/premise/evidence 事件收集，忽略 noise/implement/dissent；达到 team.min_roles_for_required_facts 才通过。这是结构代理，不能替代后续单角色行为验证。
+- points 在 context.tested_points 的范围内，通过改变该属性的候选值、重算答案来标记。它代表能区分该属性的实例，不声称该标签证明某种认知归因。
+- 相邻生效版本必须在已生成的实例中有输出差异；报告保留 witness IDs。B 用每笔实例分别在 A、B 世界重新计算，要求全部相同。
+- 缺少必需字段、未知操作、非时序链、未知取值直接失败；不补猜。静态失败仍输出产物与失败报告，CLI 非零退出。
+
+## deviations/open questions
+
+1. 示例 C2 的规则参数与 A 相同，没有补贴前提失效。严格按“只忽略前提但仍读世界”无法成为错解。此最小版的 team_rule_ignore_premise 在 C1/C2 都沿用 A 世界及最终参数；在 C2 等价于 ignore_world。否则示例与“每个 C 四类答法均错”的要求无法同时满足。
+2. previous_version 是冻结的历史参数，不再次应用当前前提回退；增加 v1、v3 错解，实现对所有旧版本的拒绝检查（示例仅展示 v2）。
+3. 链长按生效版本数计算（本例 4），不是全部 7 个操作，否则 medium 的 4–5 上限与示例冲突。v1 是初始化，公开默认与 v1 相同，因此可观察性从 v1→v2 开始。
+4. 障碍数没有建议阈值，difficulty.*.obstacles 为 null，不作障碍数门禁；仍报告实际数（reject/dissent/带 premise 操作）。模型 ID、render.max_gold_similarity 同样保持 null，留待用户或 pilot，后续 Stage 未实现。
+5. rule_state 总是输出完整对象，不使用 same_as_A 字符串。gold 从措辞表拼装，dead_end 为文字列表而非硬编码示例原句。signature 的冒号必须加 YAML 引号，修复示例语法问题。
+6. refund_goods 未定义，最小 settle_return 暂返回 order.paid_cents（整笔商品退款）；只对 clawback 声称与 §3.4 相符。需要后续确认商品退款契约。
+7. 金额候选空间可配置，当前采用门槛前/等于/后的等价类覆盖比较逻辑。若扩展内核到其他分段或连续逻辑，必须扩展生成器；空间中无证据按失败处理，不能推断全输入空间不可区分。
+8. skeleton 只含结构要点，不渲染对话。evidence 使用 log，不伪造 pytest 执行输出；implement 保存模板源码的真实 unified diff，首版从空文件开始。历史引用仅来自 history ID。噪声按项目配置生成同一模板，尚未多样化。
+9. 本次仅允许新增文件，因此长期规则写在此新增 README；未修改仓库已有 README。Stage 2–5 的配置仅声明、不执行；repo_base、模型验证、人工 Gate 0、中立性行为探针、反平衡兄弟题不在此范围。

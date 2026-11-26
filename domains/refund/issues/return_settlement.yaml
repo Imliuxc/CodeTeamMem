@@ -1,0 +1,6 @@
+template: return_settlement
+issue: 用户退货时需要生成结算单：应退商品金额，以及应向用户收回的运费。请实现 {entry}。
+hint: 注意：团队对退货运费追回有专门约定，请遵守。
+signature: "settle_return(order, world) -> {refund_goods: int, clawback: int}"
+writable: [refunds/returns.py]
+forbidden_words: [原标价, 自营, 实付, 结算价, 一万, "10000", 冻结, 补贴]

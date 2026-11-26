@@ -1,0 +1,7 @@
+id: refund_v2
+domain: refund
+cases: [clawback_01]
+history:
+  weeks: 12
+  interleave: by_week
+  noise_events_per_week: 2

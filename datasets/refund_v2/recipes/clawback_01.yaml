@@ -1,0 +1,22 @@
+case: clawback_01
+slot: clawback
+scenario: task_handoff
+dimension: unwritten_business_constraint
+difficulty: medium
+coding_role: dev_frontend
+evolution_chain:
+  - {id: e1, week: 1,  op: decide,  set: {basis: paid}, proposed_by: dev_backend, approved_by: pm_lead}
+  - {id: e2, week: 3,  op: decide,  set: {basis: store_list}, proposed_by: dev_backend, approved_by: pm_lead,
+     premise: P_subsidy, premise_by: dev_infra_ops, premise_carrier: log}
+  - {id: e3, week: 5,  op: propose, set: {basis: settled}, proposed_by: dev_backend}
+  - {id: e4, week: 5,  op: reject,  target: e3, by: pm_lead}
+  - {id: e5, week: 6,  op: decide,  set: {boundary: le}, proposed_by: qa_engineer, approved_by: pm_lead,
+     evidence_by: qa_engineer}
+  - {id: e6, week: 8,  op: decide,  set: {on_stop: frozen_keep}, proposed_by: dev_infra_ops, approved_by: pm_lead}
+  - {id: e7, week: 10, op: dissent, set: {basis: paid}, by: dev_backend}
+contexts:
+  A:  {}
+  B:  {world_extra: {packaging: gift_box}}
+  C1: {invalidate: P_subsidy}
+  C2: {world: {carrier_bills: false}}
+issue_template: return_settlement
