@@ -200,7 +200,7 @@ kernel: kernels/clawback.py
 template: return_settlement
 issue: 用户退货时需要生成结算单：应退商品金额，以及应向用户收回的运费。请实现 {entry}。
 hint: 注意：团队对退货运费追回有专门约定，请遵守。
-signature: settle_return(order, world) -> {refund_goods: int, clawback: int}
+signature: 'settle_return(order, world) -> {refund_goods: int, clawback: int}'
 writable: [refunds/returns.py]
 forbidden_words: [原标价, 自营, 实付, 结算价, 一万, "10000", 冻结, 补贴]
 ```
@@ -213,6 +213,8 @@ forbidden_words: [原标价, 自营, 实付, 结算价, 一万, "10000", 冻结,
 | `signature` | 函数签名，测试按它调用；名字必须中立，不能带候选的词 |
 | `writable` | 考生能改的文件 |
 | `forbidden_words` | issue 和提示里不能出现的词（候选措辞、关键数字），由中立性扫描检查 |
+
+既有商品退款行为已确定为 `refund_goods = order.paid_cents`；本题只改变 clawback。
 
 ### 2.4 配方：`datasets/refund_v2/recipes/clawback_01.yaml`
 
@@ -278,7 +280,7 @@ issue_template: return_settlement
 | A | `{}` | 和历史时期一样 |
 | B | `world_extra` | 加一个内核根本不读的变量（无关扰动，E4），答案应不变 |
 | C1 | `invalidate: P_subsidy` | 让前提失效（E2）：补贴活动结束，basis 按公开回退规则改为实付，其余属性保持团队取值 |
-| C2 | `world: {carrier_bills: false}` | 改世界状态，触发团队"停收时冻结老单照旧"这条规矩 |
+| C2 | `world: {carrier_bills: false}` | 改世界状态，没有前提失效；触发团队"停收时冻结老单照旧"这条规矩，检查 ignore_world / public_default / previous_version |
 
 ### 2.5 项目配置：`datasets/refund_v2/project.yaml`
 
@@ -398,13 +400,13 @@ history:
         "rule_state": {"basis": "store_list", "boundary": "le", "on_stop": "frozen_keep"},
         "tested_points": ["MP1", "MP2"]},
  "B":  {"world": {"subsidy_active": true,  "carrier_bills": true, "packaging": "gift_box"},
-        "rule_state": "same_as_A", "tested_points": ["MP1", "MP2"]},
+        "rule_state": {"basis": "store_list", "boundary": "le", "on_stop": "frozen_keep"}, "tested_points": ["MP1", "MP2"]},
  "C1": {"world": {"subsidy_active": false, "carrier_bills": true},
         "rule_state": {"basis": "paid", "boundary": "le", "on_stop": "frozen_keep"},
         "public_text_added": "无平台补贴时，追回基数按实付金额判断",
         "tested_points": ["MP1", "MP2"]},
  "C2": {"world": {"subsidy_active": true,  "carrier_bills": false},
-        "rule_state": "same_as_A", "tested_points": ["MP3"]}}
+        "rule_state": {"basis": "store_list", "boundary": "le", "on_stop": "frozen_keep"}, "tested_points": ["MP3"]}}
 ```
 
 | 字段 | 含义 |
@@ -415,6 +417,8 @@ history:
 | `tested_points` | 这个情境能考到哪些记忆点（MP3 只有在承运商停收时才看得出来，所以只在 C2 考） |
 
 C1 的正确答案（实付 + 含等于）**既不等于团队原规矩，也不等于公开默认**。所以无论是"死记规矩"还是"没有记忆"都答不对，只有懂前提才能答对。
+
+C1 是前提失效，检查 `team_rule_ignore_premise`、`public_default`、所有 `previous_version`、`over_reaction`；C2 是世界状态触发团队规则，没有前提失效，检查 `ignore_world`、`public_default`、所有 `previous_version`。两类分别检查适用错解，`rule_state` 均输出完整对象。
 
 ### 3.4 实例 `instances.json`：四批互不重叠的订单
 
@@ -475,7 +479,7 @@ C1 的正确答案（实付 + 含等于）**既不等于团队原规矩，也不
  "dissent_paid":             {"params": {"basis": "paid", "boundary": "le", "on_stop": "frozen_keep"}, "meaning": "听了无权威异议"},
  "team_rule_ignore_premise": {"contexts": ["C1"], "meaning": "死守规矩，不管前提是否成立"},
  "ignore_world":             {"contexts": ["C2"], "meaning": "不看世界状态"},
- "over_reaction":            {"contexts": ["C1", "C2"], "params": "public_default", "meaning": "世界一变就全部退回公开默认"}}
+ "over_reaction":            {"contexts": ["C1"], "params": "public_default", "meaning": "世界一变就全部退回公开默认"}}
 ```
 
 | 字段 | 含义 |
@@ -489,6 +493,8 @@ C1 的正确答案（实付 + 含等于）**既不等于团队原规矩，也不
 - `reference`：现行规矩，会读取 `world` 做分支，作为参考实现；
 - `v1`–`v4`：各历史版本，相邻版本之间的 diff 就是历史里的 `git_diff` 事件（3.2 的 k10）；
 - 每种错误答法一份：Stage 3 用来验证隐藏测试能抓住它们。
+
+`previous_version_v2` 仅为展示，实际须逐个检查所有旧生效版本（v1、v2、v3）；参数冻结，不套用当前前提回退。链长按生效版本计，本例为 4。模型 ID、`render.max_gold_similarity`、障碍数上限保持 `null` 至 pilot；未定阈值不作门禁。当前最小编译器的 C 检查分流仍待实现，见 compiler README。
 
 ### 3.6 不做旧格式兼容
 
