@@ -135,7 +135,36 @@ class CodingProgress:
         return value
 
 
-def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor, context):
+def capture_write(row, path, relative, content, sandbox):
+    """Keep observer bytes in the saved row only. Model/tool history stays unchanged."""
+    import hashlib
+    evidence = row['write_evidence'] = dict(path=relative, local_write='pending', sync='pending')
+
+    def snapshot(key):
+        try:
+            data = path.read_bytes()
+            evidence[key] = data.decode('utf-8')
+            evidence[key+'_sha256'] = hashlib.sha256(data).hexdigest()
+        except (OSError, UnicodeError) as exc:
+            evidence['capture_error'] = type(exc).__name__
+
+    snapshot('before')
+    try:
+        path.write_text(content)
+        evidence['local_write'] = 'ok'
+    finally:
+        if evidence['local_write'] != 'ok':
+            evidence.update(local_write='failed', sync='not_run')
+        snapshot('after')
+    try:
+        sandbox.sync_file(relative)
+        evidence['sync'] = 'ok'
+    finally:
+        if evidence['sync'] != 'ok':
+            evidence['sync'] = 'failed'
+
+
+def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor, context, *, write_trace=None):
     """Model only emits a JSON tool action. No keys/hidden tests enter its Docker."""
     import json
     from .budget_guard import BudgetExceeded
@@ -197,6 +226,10 @@ def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor,
                         raise EnvError('candidate import probe infrastructure failure')
                 result = sandbox.judge(task['hidden_tests'],test_name=task['test_files'][context])
                 ok = result['returncode']==0 and result['failed']==0 and not result['skipped']
+                if ok and task.get('require_base_tests'):
+                    public = sandbox.judge(task['hidden_tests'],base=True)
+                    result['public_tests'] = public
+                    ok = public['returncode']==0 and public['failed']==0 and not public['skipped']
                 return {'outcome':'pass' if ok else 'model_wrong','turns':turn,'log':log,'judge':result,'semantic_modified':semantic_state(repo,task['writable_paths'])!=initial_state,'no_change_reason':args.get('reason') if finish_warned else None}
             if name == 'list':
                 output = {'text':'\n'.join(str(p.relative_to(repo)) for p in sorted(repo.rglob('*')) if p.is_file())};source=('list',)
@@ -207,13 +240,22 @@ def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor,
                 before_state=semantic_state(repo,task['writable_paths'])
                 repeated_write=(args['path'],args['content']) in writes
                 writes.add((args['path'],args['content']))
-                safe_path(args['path']).write_text(args['content'])
-                sandbox.sync_file(args['path'])
+                try:
+                    capture_write(row, safe_path(args['path']), args['path'], args['content'], sandbox)
+                finally:
+                    if write_trace is not None and 'write_evidence' in row:
+                        try:
+                            write_trace.parent.mkdir(parents=True, exist_ok=True)
+                            with write_trace.open('a', encoding='utf8') as stream:
+                                stream.write(json.dumps(row, ensure_ascii=True)+'\n')
+                        except OSError as exc:
+                            row['write_evidence']['archive_error'] = type(exc).__name__
                 output = {'text':'written','semantic_changed':semantic_state(repo,task['writable_paths'])!=before_state,'repeated_identical_write':repeated_write}
             elif name == 'snapshot':
                 output = {'text':json.dumps(sandbox.snapshot(),ensure_ascii=False)};source=('snapshot',)
             elif name == 'test_base':
-                result = sandbox.exec(['python','-m','pytest','-q','-p','no:cacheprovider','tests_base'])
+                row['test_command'] = ['python','-m','pytest','-q','-p','no:cacheprovider','tests_base']
+                result = sandbox.exec(row['test_command'])
                 # Use trusted judge's base-node identities for progress, never stdout claims.
                 verified = sandbox.judge(task['hidden_tests'],base=True)
                 passed = verified['passed_tests']; output = result
@@ -249,6 +291,7 @@ def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor,
 def calibrate_coding(seed, task, provider, tokenizer, guard, config, sandbox_factory, *, output=None):
     """Fresh sandbox per cell/repeat. Must be explicitly invoked after approval."""
     from .common import write
+    from .budget_guard import BudgetExceeded
     from .stage1_errors import EnvError
     from .run_qa_calibration import check_stage1
     if not guard.enabled: raise RuntimeError('Coding model calls disabled')
@@ -264,9 +307,13 @@ def calibrate_coding(seed, task, provider, tokenizer, guard, config, sandbox_fac
                 for repeat in range(3):
                     try:
                         with sandbox_factory(c) as sandbox:
-                            result = coding_session(seed,task,sandbox,provider,tokenizer,guard,cfg,a,c)
-                    except EnvError as exc:
-                        records.append({'anchor':a,'context':c,'repeat':repeat+1,'outcome':'env_error','error':str(exc)})
+                            trace = (Path(output).parent/(Path(output).stem+'_writes')/
+                                     f'{a}_{c}_{repeat+1}.jsonl') if output else None
+                            result = coding_session(seed,task,sandbox,provider,tokenizer,guard,cfg,a,c,
+                                                    write_trace=trace)
+                    except (EnvError,BudgetExceeded) as exc:
+                        category = 'budget_stop' if isinstance(exc,BudgetExceeded) else 'env_error'
+                        records.append({'anchor':a,'context':c,'repeat':repeat+1,'outcome':category,'error':str(exc)})
                         raise
                     records.append(dict(result,anchor=a,context=c,repeat=repeat+1))
                     cell.append(int(result['outcome']=='pass'))
@@ -277,6 +324,8 @@ def calibrate_coding(seed, task, provider, tokenizer, guard, config, sandbox_fac
     finally:
         report['budget_accounted_tokens'] = guard.spent
         report['outcomes'] = {k:sum(r['outcome']==k for r in records) for k in ('pass','model_wrong','parse_error','env_error')}
+        if any(r['outcome']=='budget_stop' for r in records):
+            report['outcomes']['budget_stop'] = sum(r['outcome']=='budget_stop' for r in records)
         if output: write(output,report)
 
 

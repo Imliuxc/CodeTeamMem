@@ -69,7 +69,7 @@ class FrozenCodingExecutor:
                 network_subnet=self.cfg['network_subnet'],artifacts=output)
             try:
                 with sandbox:
-                    result=coding_session(local_seed,self.task,sandbox,provider,tokenizer,guard,self.cfg,'MEMORY',context)
+                    result=coding_session(local_seed,self.task,sandbox,provider,tokenizer,guard,self.cfg,'MEMORY',context,write_trace=output/'writes.jsonl')
             except EnvError as exc:result={'outcome':'env_error','error':str(exc),'log':[]}
             except BudgetExceeded as exc:result={'outcome':'budget_stop','error':str(exc),'log':[]}
             finally:sandbox.close()

@@ -24,10 +24,11 @@ def command(args, timeout=120, max_bytes=65536):
 
 
 class Sandbox:
-    def __init__(self, repository, profile_config, profile, *, workspace_image, service_image, network_subnet=None):
+    def __init__(self, repository, profile_config, profile, *, workspace_image, service_image, network_subnet=None, subnet_pool=None):
         self.repo, self.profile_config = Path(repository).resolve(), Path(profile_config).resolve()
         self.profile, self.workspace_image, self.service_image = profile, workspace_image, service_image
         self.network_subnet = network_subnet
+        self.subnet_pool = subnet_pool
         token = uuid.uuid4().hex[:12]
         self.network, self.service, self.worker, self.volume = ['ctm-'+token+s for s in ('-net','-world','-worker','-data')]
         self.config_volume=self.volume+'-config'
@@ -62,7 +63,21 @@ class Sandbox:
                 import ipaddress
                 ipaddress.ip_network(self.network_subnet,strict=True)
                 network_args.extend(['--subnet',self.network_subnet])
-            self.checked([*network_args,self.network])
+            try:
+                self.checked([*network_args,self.network])
+            except EnvError as exc:
+                if not self.subnet_pool or 'address pools have been fully subnetted' not in str(exc):
+                    raise
+                import ipaddress
+                for subnet in ipaddress.ip_network(self.subnet_pool).subnets(new_prefix=28):
+                    try:
+                        self.checked([*network_args,'--subnet',str(subnet),self.network])
+                        break
+                    except EnvError as conflict:
+                        if 'overlap' not in str(conflict).lower():
+                            raise
+                else:
+                    raise EnvError('project fallback subnet pool exhausted') from exc
             self.stage(self.profile_config,self.config_volume,'world_profile.yaml')
             self.stage(str(self.repo)+'/.',self.volume)
             self.checked(['docker','run','-d','--name',self.service,'--network',self.network,
@@ -124,6 +139,8 @@ class Sandbox:
                           skipped=sum(c.find('skipped') is not None for c in cases))
             if result['errors'] or not cases or result['returncode'] not in (0,1):
                 raise EnvError('judge collection/runtime infrastructure failure: '+result['text'][-1200:])
+            result['failed_tests'] = sorted(c.attrib.get('classname','')+'::'+c.attrib['name'] for c in cases
+                if c.find('failure') is not None)
             result['passed_tests'] = sorted(c.attrib.get('classname','')+'::'+c.attrib['name'] for c in cases
                 if all(c.find(k) is None for k in ('failure','error','skipped')))
             return result
