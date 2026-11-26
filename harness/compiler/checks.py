@@ -16,6 +16,9 @@ def check(recipe, project, domain, slot, config, line, ctx, paths, rows, events)
     add('no_single_role_covers_any_point', bool(roles) and all(len(rs) >= config['team']['min_roles_for_required_facts'] for rs in roles.values()), roles)
     from . import load_kernel
     kernel = load_kernel(slot['_kernel_path'])
+    from .instances import identifiability_report
+    identification = identifiability_report(slot, config, ctx, rows, kernel)
+    add('attribute_identifiability', all(r['passed'] for cs in identification.values() for rs in cs.values() for r in rs), identification)
     witnesses = {}
     for old, new in zip(line['versions'], line['versions'][1:]):
         witnesses[new['version']] = [r['id'] for r in rows if kernel(r['order'], ctx[r['context']]['world'], old['state'], slot['constants']) != kernel(r['order'], ctx[r['context']]['world'], new['state'], slot['constants'])]

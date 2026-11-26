@@ -38,3 +38,6 @@ PYTHONPATH=.. python3 -m benchmark4.harness.compiler --project datasets/refund_v
 ## Batch 2b-1 更新
 
 现在可由 `factory --project ... --action check` 编译并运行公开底座中立性检查；Stage 2/3 原生读取编译产物。指纹扩展至 domain repo_base、harness Python 执行代码及执行配置。原文第 9 条的“Stage 2–5 均未执行、repo_base 不在范围”仅描述上一批：本批范围、判分分母、证据规则与明确 deviations 见 [V2_NOTES.md](../V2_NOTES.md)。模型配置仍为 null，实际模型及 Docker 结果未验证。
+
+## 2026-11-27：属性可辨识性
+validation、qa、hidden 各自检查全部情境：逐属性的每对取值，其他属性分别固定为该情境团队有效值及 prior 全部背景组合。以门槛前/等于/后三个等价类和 frozen 两值判定该背景是否影响输出；无影响的背景报告 inactive，不要求不存在的区分实例。对有影响的背景自动补充配置候选池内的 witness；候选池没有 witness 则编译报错，不能将采样缺口当作不可测。静态报告保留每个对比及 witness IDs；删去任何必需证据导致检查失败。该有限结构宇宙适用于目前 clawback 比较内核，其他内核须扩展生成器。

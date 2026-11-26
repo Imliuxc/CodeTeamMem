@@ -209,3 +209,21 @@ def test_world_trigger_without_change_rejected(inputs):
 def test_corrupted_compiled_kind_rejected(inputs, design):
     design['contexts']['C1']['kind'] = 'world_trigger'
     assert 'C_kinds_valid' in failed(recheck(inputs, design))
+
+
+def test_identifiability_all_sets_and_prior_backgrounds(inputs, design):
+    detail = next(c for c in design['static_check']['checks'] if c['name']=='attribute_identifiability')
+    assert detail['passed']
+    assert set(detail['detail']) == {'validation','qa','hidden'}
+    for cs in detail['detail'].values():
+        stop = [r for r in cs['C2'] if r['attribute']=='on_stop' and r['active']]
+        assert stop and all(r['witnesses'] for r in stop)
+        assert {r['setting'] for r in stop} == {'team','prior'}
+    design['instances'] = [r for r in design['instances'] if r['set'] != 'qa']
+    assert 'attribute_identifiability' in failed(recheck(inputs,design))
+
+
+def test_impossible_identification_fails_compile(inputs):
+    inputs['config']['instances']['amount_offsets'] = [-1, 1]
+    with pytest.raises(ValueError, match='Unidentifiable'):
+        compile_design(**inputs)
