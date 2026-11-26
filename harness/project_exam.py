@@ -64,6 +64,47 @@ def source_score(case, retrieved, public, provenance, required):
                 unrelated_fragments=unrelated if available else None, unrelated_rate=unrelated/known if known else None)
 
 
+def pair_coverage(records, repeats):
+    """Count planned cells only; duplicates and unknown cells invalidate completeness."""
+    expected = {(ctx, repeat) for ctx in 'ABC' for repeat in range(1, repeats + 1)}
+    counts = Counter((r.get('context'), r.get('repeat')) for r in records)
+    scoreable = {'pass', 'model_wrong', 'parse_error'}
+    pairs = [r for r in records if (r.get('context'), r.get('repeat')) in expected
+             and counts[(r.get('context'), r.get('repeat'))] == 1
+             and all(r.get(p, {}).get('outcome') in scoreable for p in ('qa', 'coding'))]
+    contexts = {}
+    for ctx in 'ABC':
+        rows = [r for r in pairs if r['context'] == ctx]
+        contexts[ctx] = dict(planned=repeats, paired_denominator=len(rows),
+                             complete=len(rows) == repeats)
+    complete = set(counts) == expected and all(n == 1 for n in counts.values()) and len(pairs) == len(expected)
+    return pairs, contexts, complete
+
+
+def project_summary(cases, reports, repeats, results):
+    """Pre-specified case-equal macro; incomplete runs have diagnostics only."""
+    coverage, gaps = {}, []
+    for case in cases:
+        matches = [r for r in reports if r.get('case_id') == case]
+        rows = matches[0].get('records', []) if len(matches) == 1 else []
+        pairs, contexts, complete = pair_coverage(rows, repeats)
+        gap = sum(int(r['qa']['outcome'] == 'pass') - int(r['coding']['outcome'] == 'pass')
+                  for r in pairs) / len(pairs) if pairs else None
+        coverage[case] = dict(planned=3 * repeats, paired_denominator=len(pairs),
+                              complete=complete, contexts=contexts)
+        gaps.append(gap)
+    complete = bool(cases) and all(c['complete'] for c in coverage.values())
+    # Missing cases are unknown, never zero-imputed or silently omitted.
+    macro = sum(gaps) / len(gaps) if gaps and all(g is not None for g in gaps) else None
+    return dict(planned=len(cases) * 3 * repeats,
+                paired_denominator=sum(c['paired_denominator'] for c in coverage.values()),
+                complete=complete, provisional=not complete, eligible=complete,
+                weighting='macro_equal_case', case_weights={c: 1 / len(cases) for c in cases},
+                paired_gap=macro if complete else None,
+                provisional_paired_gap=macro if not complete else None,
+                coverage=coverage, cases=results)
+
+
 def exam_case(project, case, frozen_adapter, public, sources, provider, tokenizer, guard,
               output, repeats, *, coding=code_with_memory):
     seed = project.seeds[case]
@@ -101,11 +142,10 @@ def exam_case(project, case, frozen_adapter, public, sources, provider, tokenize
                     save(folder/'result.json',row)
         return report
     finally:
-        scoreable = {'pass','model_wrong','parse_error'}
-        pairs = [r for r in rows if all(r[p]['outcome'] in scoreable for p in ('qa','coding'))]
+        pairs, coverage, complete = pair_coverage(rows, repeats)
         difference = sum(int(r['qa']['outcome']=='pass')-int(r['coding']['outcome']=='pass') for r in pairs)
         report.update(paired_denominator=len(pairs), paired_difference_sum=difference,
-                      paired_gap=difference/len(pairs) if pairs else None, complete=len(pairs)==planned,
+                      paired_gap=difference/len(pairs) if pairs else None, complete=complete, coverage=coverage,
                       outcomes={p:dict(Counter(r[p]['outcome'] for r in rows)) for p in ('qa','coding')},
                       accounted_tokens=guard.spent)
         save(output/'report.json',report)

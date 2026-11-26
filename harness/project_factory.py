@@ -305,9 +305,8 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
                 return 'complete'
             result = batch.run(cases,cfg['execution']['trial_token_limit']*3*repeats,assess,output/name/'batch.json')
             reports = [read(p) for p in (output/name).glob('*/report.json')]
-            n = sum(r['paired_denominator'] for r in reports)
-            summary[name] = dict(planned=len(cases)*3*repeats,paired_denominator=n,
-                paired_gap=sum(r['paired_difference_sum'] for r in reports)/n if n else None,cases=result)
+            from .project_exam import project_summary
+            summary[name] = project_summary(cases, reports, repeats, result)
         save(output/'summary.json',summary)
         return summary
 
