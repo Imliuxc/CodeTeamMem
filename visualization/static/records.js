@@ -40,7 +40,8 @@ if(focusCall){focusCall=false;requestAnimationFrame(()=>{if(!$('call-detail').hi
 }
 for(const id of ['anchor-filter','context-filter','outcome-filter'])$(id).addEventListener('change',()=>{callIndex=null;tableKey='';poll();});
 $('call-picker').addEventListener('change',()=>selectCall(Number($('call-picker').value)));
-async function poll(){if(busy)return;busy=true;try{
+let pendingPoll=false;
+async function poll(){if(busy){pendingPoll=true;return;}busy=true;try{
 const runs=await get('/api/recordings');if(!runs.some(r=>r.id===selected)){selected=runs[0]?.id||'';callIndex=null;}
 renderList(runs);$('record-empty').hidden=!!selected;if(!selected)$('record-workspace').hidden=true;
 if(selected){const id=selected;const s=await get(`/api/recordings/${id}`);if(id!==selected)return;renderSummary(s);
@@ -48,5 +49,7 @@ const filters=new URLSearchParams();for(const [key,dom]of [['anchor','anchor-fil
 const calls=await get(`/api/recordings/${id}/calls?${filters}`);if(id!==selected)return;renderCalls(calls);
 if(callIndex!==null){const index=callIndex;const c=await get(`/api/recordings/${id}/calls/${index}`);if(id!==selected||index!==callIndex)return;renderDetail(c);}else $('call-detail').hidden=true;$('record-workspace').hidden=false;}
 $('record-read-error').hidden=true;connection(true);
-}catch(e){connection(false);$('record-workspace').hidden=true;$('record-read-error').hidden=false;$('record-read-error').textContent='记录读取失败：'+e.message;}finally{busy=false;}}
-poll();setInterval(poll,1000);
+}catch(e){window.dispatchEvent(new Event('ctm-index-read-failed'));connection(false);$('record-workspace').hidden=true;$('record-read-error').hidden=false;$('record-read-error').textContent='记录读取失败：'+e.message;}finally{busy=false;if(pendingPoll){pendingPoll=false;poll();}}}
+window.addEventListener('ctm-index',({detail:s})=>{
+  if(s.reset || s.changed.includes('recordings') || s.changed.includes(selected))poll();
+});

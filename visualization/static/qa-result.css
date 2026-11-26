@@ -1,0 +1,5 @@
+#qa-result:not([hidden]){display:flex;align-items:baseline;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;margin:14px 0;padding:14px 18px;background:#edf5ed;color:#184538;border:1px solid #b5cdbc;border-radius:8px}
+#qa-result strong{font-size:16px}#qa-result a{font-size:13px;color:#185f4c}#qa-result small{color:#50675b;overflow-wrap:anywhere}
+#qa-result .qa-case-links{flex-basis:100%;display:flex;gap:6px 16px;flex-wrap:wrap}
+
+.scan-status{font-size:12px;color:#516660;margin:8px 0;line-height:1.5}

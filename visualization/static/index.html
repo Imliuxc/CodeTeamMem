@@ -1,10 +1,11 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CodeTeamMem · 状态观测台</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CodeTeamMem · 状态观测台</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/qa-result.css"><script src="/qa-result.js" defer></script><script src="/app.js" defer></script></head>
 <body>
 <aside class="sidebar">
   <div class="brand"><span class="brand-icon">M</span><div>CodeTeamMem<small>BENCHMARK OBSERVATORY</small></div></div>
   <div class="side-label">工作空间</div><div class="nav-active"><span>◈</span> 状态观测台 <span class="nav-dot"></span></div>
+  <a class="records-link" href="/review">构造过程 ↗</a>
   <a class="records-link" href="/records">↗ 调用详情 / Prompts</a>
   <div class="side-label runs-heading">运行记录 <span id="run-count">0</span></div>
   <div id="run-list" class="run-list"><p class="muted">正在连接本地服务…</p></div>
@@ -13,6 +14,8 @@
 <main>
   <header><div class="breadcrumb">BENCHMARK <span>/</span> PIPELINE MONITOR</div><div id="connection" class="connection" role="status">连接中</div></header>
   <section class="page-title"><div><div class="eyebrow">LIVE STATE OBSERVABILITY</div><h1>每一步，都有迹可循<span class="title-dot">.</span></h1><p>追踪构造阶段、协作轮次与每一次状态变化。</p></div><div class="read-badge">◉ READ ONLY</div></section>
+<p id="scan-status" class="scan-status" role="status">正在连接索引…</p>
+<section id="qa-result" aria-label="最近一期正式 QA" hidden></section>
   <div id="empty" class="empty"><span>◈</span><h2>等待第一条运行记录</h2><p>在会话中创建离线演示或接入已有 Case，进度将在这里实时出现。</p><code>python3 -m benchmark4.visualization.control create --demo</code></div>
   <div id="workspace" hidden>
     <section class="run-bar"><div><span class="field-label">运行</span><strong id="run-id">—</strong><span id="source" class="source-pill"></span></div><label><span class="field-label">CASE</span><select id="case-select" aria-label="选择 Case"></select></label><span id="updated" class="last-update">—</span></section>

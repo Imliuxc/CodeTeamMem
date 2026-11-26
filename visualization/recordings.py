@@ -22,11 +22,14 @@ class Recordings:
     def load(self, id):
         path = self.paths().get(id)
         if path is None: raise KeyError('unknown recording')
+        return path,self.report(path)
+
+    def report(self,path):
         report = json.loads(path.read_text())
         if not isinstance(report,dict) or not isinstance(report.get('records'),list):
             raise ValueError('recording has no records array')
         if any(not isinstance(r,dict) for r in report['records']): raise ValueError('invalid request record')
-        return path,report
+        return report
 
     def optional(self, path):
         if not path.is_file() or not path.resolve().is_relative_to(self.root): return {}
@@ -37,6 +40,9 @@ class Recordings:
 
     def summary(self, id):
         path, report = self.load(id)
+        return self.describe(id,path,report)
+
+    def describe(self,id,path,report):
         base = path.parent.parent
         info = self.optional(base/'run_info.json')
         state = self.optional(base/'factory_state.json')
@@ -82,6 +88,10 @@ class Recordings:
 
     def calls(self,id,*,anchor=None,context=None,outcome=None):
         _,report=self.load(id)
+        return self.call_rows(report,anchor=anchor,context=context,outcome=outcome)
+
+    @staticmethod
+    def call_rows(report,*,anchor=None,context=None,outcome=None):
         result=[]
         for index,row in enumerate(report['records']):
             if any(v and row.get(k)!=v for k,v in [('anchor',anchor),('context',context),('outcome',outcome)]): continue
@@ -90,6 +100,10 @@ class Recordings:
 
     def call(self,id,index):
         _,report=self.load(id)
+        return self.detail(report,index)
+
+    @staticmethod
+    def detail(report,index):
         if index<0 or index>=len(report['records']): raise KeyError('unknown request index')
         row=report['records'][index]
         return {'index':index,**{k:row[k] for k in CALL_FIELDS if k in row},

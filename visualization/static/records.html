@@ -1,8 +1,10 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CodeTeamMem · 调用详情与 Prompt</title><link rel="stylesheet" href="/style.css"><script src="/records.js" defer></script></head>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CodeTeamMem · 调用详情与 Prompt</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/qa-result.css"><script src="/qa-result.js" defer></script><script src="/records.js" defer></script></head>
 <body class="records-page">
-<aside class="sidebar"><div class="brand"><span class="brand-icon">M</span><div>CodeTeamMem<small>REQUEST INSPECTOR</small></div></div><a href="/" class="records-link">← 流水线进度</a><div class="side-label">已保存的 QA 运行</div><div id="record-list" class="run-list"></div><div class="sidebar-bottom"><span class="read-dot"></span> 只读调用详情<small>读取已有文件，不会重跑模型</small></div></aside>
+<aside class="sidebar"><div class="brand"><span class="brand-icon">M</span><div>CodeTeamMem<small>REQUEST INSPECTOR</small></div></div><a class="records-link" href="/review">构造过程 ↗</a><a href="/" class="records-link">← 流水线进度</a><div class="side-label">已保存的 QA 运行</div><div id="record-list" class="run-list"></div><div class="sidebar-bottom"><span class="read-dot"></span> 只读调用详情<small>读取已有文件，不会重跑模型</small></div></aside>
 <main><header><div class="breadcrumb">BENCHMARK <span>/</span> REQUEST INSPECTOR</div><div id="record-connection" class="connection">连接中</div></header>
 <section class="page-title"><div><div class="eyebrow">PROMPTS · RESPONSES · EVIDENCE</div><h1>这次运行，逐条看清楚<span class="title-dot">.</span></h1><p>查看已保存的实际输入、模型原始回答、判分与 Token 用量。</p></div><span class="read-badge">◉ READ ONLY</span></section>
+<p id="scan-status" class="scan-status" role="status">正在连接索引…</p>
+<section id="qa-result" aria-label="最近一期正式 QA" hidden></section>
 <div id="record-empty" class="empty"><h2>尚无可读取的调用记录</h2><p>读取 datasets 下的 qa_calibration_runs/*.json；不包含 Mock 演示，不启动任何模型调用。</p></div>
 <div id="record-read-error" class="record-warning" role="alert" hidden></div>
 <div id="record-workspace" hidden>
@@ -20,5 +22,5 @@
 <div class="answer-grid"><div class="request-block"><div class="request-heading"><h3>模型原始回答</h3></div><pre id="raw-answer"></pre></div><div class="request-block"><div class="request-heading"><h3>预期答案（评分侧）</h3></div><pre id="expected-answer"></pre><p class="record-explanation">预期答案用于判分，不代表它被发送给了模型。</p></div></div>
 <details open><summary>解析后的回答与记录判分</summary><pre id="parsed-answer"></pre></details>
 <p class="record-explanation">没有保存的字段显示“未记录”，不从当前代码或 seed 重建。这里展示的 Prompt 是保存的请求输入内容；完整 HTTP 报文及模型内部推理未记录。</p></section>
-<footer><span>来源：已有 QA 调用文件 · 不执行模型请求</span><span>每秒检查记录变化</span></footer>
+<footer><span>来源：已有 QA 调用文件 · 不执行模型请求</span><span>按索引更新</span></footer>
 </div></main></body></html>
