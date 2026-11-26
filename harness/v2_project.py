@@ -14,6 +14,11 @@ class V2Project:
         self.path = Path(path).resolve()
         self.root = self.path.parent
         self.spec = read(self.path)
+        if 'fallback_subnet_pool' in self.spec:
+            import ipaddress
+            pool = ipaddress.ip_network(self.spec['fallback_subnet_pool'], strict=True)
+            if pool.version != 4 or pool.prefixlen > 28:
+                raise ValueError('fallback_subnet_pool must be an IPv4 network of /28 or larger')
         name_id(self.spec['id'])
         name_id(self.spec['domain'])
         cases = self.spec['cases']

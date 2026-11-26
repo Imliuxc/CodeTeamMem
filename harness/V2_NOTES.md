@@ -72,3 +72,7 @@ V2 QA 恢复旧提示的“仅输出指定 JSON，不要解释”，明确顶层
 
 ## 2026-11-27：用户选择同模型
 生成与验真统一 deepseek-v4-1-flash-260910，same_model_limitation: true 显式承认独立性局限；review.sample_ratio 提高到 0.15。两个入口（项目真实调用与历史渲染）都仅接受布尔 true 放行相同身份，未设置、false、字符串和整数均拒绝；不同身份仍可使用。抽样增加不构成消除相关误差的证据。
+
+
+## 2026-11-27：Docker 显式后备地址池
+V2 project.yaml 可设 fallback_subnet_pool，必须为网络边界对齐的 IPv4 CIDR，前缀不大于 /28。refund_v2 设为 10.254.240.0/24；现有 workspace 传入 Sandbox，在默认池耗尽时按 /28 分配，遇重叠再尝试下一网段。检查时 Docker 网络清单未见该池重叠，不代表宿主所有外部路由无冲突；真实 preflight 单独验证。仅 harness 的 ctm- 前缀且无容器网络可清理，本次未删除任何网络。

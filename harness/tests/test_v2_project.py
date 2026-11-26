@@ -100,3 +100,10 @@ def test_same_model_explicit_opt_in(flag):
         assert project.require_models()['generator'] == 'same'
     else:
         with pytest.raises(ValueError, match='must differ'): project.require_models()
+
+
+@pytest.mark.parametrize('pool',['10.254.240.1/24','10.254.240.0/29','::/64','invalid'])
+def test_invalid_subnet_pool_rejected(tmp_path,pool):
+    path=tmp_path/'project.yaml'
+    path.write_text(yaml.safe_dump({'fallback_subnet_pool':pool}))
+    with pytest.raises(ValueError): V2Project(path)

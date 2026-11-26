@@ -163,3 +163,38 @@ def test_measurement_memory_bridge_closes_workspace(project,tmp_path,judge_env_e
         result=invoke();assert result['outcome']=='model_wrong'
         assert json.loads((tmp_path/'coding/candidate.json').read_text()).keys()=={'refunds/returns.py'}
     assert closed==[True] and 'MEMORY_CONTEXT_UNIQUE' in prompts[0]
+
+
+def test_project_subnet_pool_reaches_sandbox(project, monkeypatch):
+    seen = {}
+    @contextlib.contextmanager
+    def sandbox(*args, **kwargs):
+        seen.update(kwargs)
+        yield object()
+    monkeypatch.setattr(coding, 'Sandbox', sandbox)
+    project.freeze_base()
+    with coding.workspace(project, 'clawback_01', 'A'): pass
+    assert seen['subnet_pool'] == '10.254.240.0/24'
+
+
+def test_fallback_retries_overlapping_subnets(tmp_path, monkeypatch):
+    from benchmark4.harness.coding_sandbox import Sandbox
+    repo=tmp_path/'repo'; repo.mkdir()
+    profile=tmp_path/'world.json'; profile.write_text('{}')
+    box=Sandbox(repo, profile, 'A', workspace_image='mock', service_image='mock', subnet_pool='10.254.240.0/24')
+    networks=[]
+    def checked(args):
+        if args[:3] == ['docker','network','create']:
+            networks.append(args)
+            if len(networks)==1: raise EnvError('all predefined address pools have been fully subnetted')
+            if len(networks)==2: raise EnvError('Pool overlaps with other one')
+        return {'returncode':0,'text':''}
+    monkeypatch.setattr(box, 'checked', checked)
+    class StopAfterNetwork(Exception): pass
+    def stage(*args): raise StopAfterNetwork()
+    monkeypatch.setattr(box,'stage',stage)
+    monkeypatch.setattr(Sandbox,'close',lambda self:None) if hasattr(Sandbox,'close') else None
+    monkeypatch.setattr('benchmark4.harness.coding_sandbox.command',lambda *a,**kw:{'returncode':0,'text':''})
+    with pytest.raises(StopAfterNetwork): box.__enter__()
+    assert networks[1][-2] == '10.254.240.0/28'
+    assert networks[2][-2] == '10.254.240.16/28'
