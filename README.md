@@ -272,3 +272,13 @@ V2 project.yaml 可设 fallback_subnet_pool，必须为网络边界对齐的 IPv
 依据用户修复要求和 `/tmp/ctm_audit/diag_stage2.md`，旧 artifacts 原样保留，新编译版本应用以下规则：QA/Coding 输入包含 domain 字段释义；先验逐属性保留所有匹配组合，一致取值、ambiguous、no_match 分别计数，结构上不影响输出记 n/a 并排除该属性分母。team_value_share 和 classified_fraction 分母均为 classified+ambiguous+no_match；分类覆盖默认至少 0.7，缺证据不得解释成低先验。编译器在 validation/qa/hidden 自动补齐属性值对的区分实例，并逐情境逐角色检查公开回退、世界状态与角色事实是否已足够求解。
 Stage 2 双报整批 exact 与逐实例 micro、逐记忆点 micro；parse_error 的整批实例均错，多标签分别进入对应 MP 分母，空标签不进 MP。默认 gate_scoring=per_instance（长期确认待定，PENDING USER CONFIRMATION），原阈值保留。缺失运行证据拒绝完整门禁，环境错误单列；负对照格式错误按可能全对的上界防止虚假低分。报告给出分母和计数，数值匹配只表示行为相容，不推断模型内部原因。验证与 Stage 5 增补诊断，保留按题统计单位。
 Docker readiness 失败必须在清理自己创建的资源前记录 world 日志、容器状态/退出码、网络别名和端点；不检查或记录容器环境变量，不删除非本 harness 创建的资源。详情见 `harness/V2_NOTES.md` 和 compiler README。
+
+## 2026-11-27：Oracle 回答配置独立诊断
+
+`PYTHONPATH=.. python3 -m benchmark4.harness.diagnostics.oracle_ablation --version datasets/refund_v2/artifacts/<fingerprint> --budget 1500000 --execute` 只读取现存编译 validation 和 stage2_inputs 快照；不编译、不调用 Gate 或 Stage 3–5，不更改原始实例、gold、kernel、recipe。凭据仅从命令环境读取。输出在该版本 `diagnostics/oracle_ablation/<UTC timestamp>/`，逐调用请求、完整响应、usage 与汇总保留，写入使用 exclusive-create，拒绝覆写。
+
+纳入全部 compiled contexts 的 validation 订单；oracle/full_facts 每情境 3 repeat，prior 每情境 10 repeat，温度取输入 config 快照。比较 flash/pro JSON-only 512、显式推理 4096、原生 thinking enabled 4096，以及 flash 逐单 512；oracle_rule memory 原样复用 V2 items，含旧规则也不筛除。JSON-only 原样使用 V2 prompt；推理模式只替换输出指令，唯一 `<FINAL>...</FINAL>` 块提取后仍交原严格解析器，重复键、额外键、漏键、类型错误和围栏均失败。parse_error 整次所有订单计错；逐实例分母为全部订单×repeat，batch-exact 对逐单调用重组为情境×repeat，任一单错则该批失败。环境、预算或缺 usage 中断配置标为不完整，不以缺失证据发布准确率；不重试替换失败。
+
+最佳 flash 在同一 oracle validation 上按 micro 高、batch-exact 高、平均 tokens 低、名称排序选出，再测 baseline/最佳的 full_facts 与 prior。headroom 为同配置 oracle micro 减 prior micro；这是探索性观察，不能据此声称留出泛化、独立样本置信度或因果归因。预算以 UTF-8 请求字节保守上界加输出限额预留，以 provider input+output（包含 cached/reasoning）实测 usage 计入；usage 缺失或环境失败停止，未知计费不当作零。原生模式是否产生 reasoning 必须另看响应 output/usage，接受 API 参数本身不证明模型进行了原生推理。Mock 测试仅验证程序行为，不是模型测量。
+
+诊断证据可用 `--summarize-existing <timestamp-dir>` 离线重放：先检查来源文件哈希、请求/响应逐条配对、重建 prompt 和固定计划完整性，再从 raw response 重新提取 FINAL 严格判分、重选最佳配置并核对后续对照计划。写入新的 `replay_audit.json` 与 `REPORT_DETAIL.md`，不覆盖旧报告。报告展开最佳 flash/pro 的剩余错单及可用推理摘录；缺证据拒绝完整汇总。
