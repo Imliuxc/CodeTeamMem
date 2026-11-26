@@ -1,5 +1,65 @@
 # CodeTeamMem 框架
 
+## 项目模式 v1 · 独立出题、共同历史、并行考试
+
+入口为 `harness.factory --project`。示例在 [退款项目](datasets/refund_project/project.yaml)。旧的单题命令及冻结 C01 仍可按原入口读取。下文按日期追加的实验记录使用各自当时的入口。
+
+| 步骤 | 工厂做什么 | 验收及来源 |
+|---|---|---|
+| 1 · 出题 | 每题独立运行 B0/B1/B2 × A/B/C × 3 的 QA | 每格分母 3。当前题目、政策、schema、配置和逐次原始回答经 `verify_stage1_report` 重算。B0 全错允许通过。 |
+| 2 · 准备和校准 | 一次复制并校验公共仓库。每题从独立副本运行公共、隐藏、参考和典型错解测试，再运行 27 次 Coding | 参考实现要通过每个环境；基线须在本题失败；每个命名错解至少命中一个指定 pytest 断言所在的测试。逐笔对照三个环境的题面观测、单位、实体及答案。金额和上报各自有样例，输入金额由测试提供。 |
+| 3 · 写历史 | 按排幕表依次生成，按动作解锁私卡、日志和符号，逐幕保存。每道题验真后交给人工审阅 | 全流及仅本题证据每个环境至少 2/3 答对。仅他题、每位参与者跨题发言、该人发言加公共日志分别验证，每个环境 3 次，将格式错按可能猜对计，上限 1/3。预登记的上报题再用完整流抽跑一次 Coding。验真通过只产生审核摘要。 |
+| 4 · 并行考试 | 每种 Memory 摄入一次公开历史；每次查询从同一冻结状态获取独立视图，一次检索供本次 QA 和 Coding 共用 | 按系统／题／环境／重复保存查询、返回文字和来源。计分范围为通过、业务错误、格式错误；配对分母只计双方均可判分的尝试。单侧环境错误、预算停止和未运行单列。项目分差按有效配对加权。 |
+
+**从仓库根目录运行。** 第一个命令只检查配方及 QA/Coding 样例。第二个命令运行真实 Docker 准入检查与本地测试网关，不调用模型。对应镜像须已存在，镜像名在 `harness/config.yaml`。两题各用独立网络、服务和卷，优先自动分配网段。若默认地址池耗尽，使用项目显式配置的备用池，由 Docker 拒绝重叠分配。
+
+```sh
+export PYTHONPATH=..
+python3 -m benchmark4.harness.factory --project datasets/refund_project/project.yaml --action check
+python3 -m benchmark4.harness.factory --project datasets/refund_project/project.yaml --action preflight --workers 2
+```
+
+**正式运行。** 配置 `CODETEAMMEM_MODEL`、`CODETEAMMEM_API_STYLE=responses` 和提供方凭据后，显式指定本次预算。`--action run` 默认推进至人工审阅，也可用 `--stage 1`、`2` 或 `3` 分步执行。下面的预算是调用上限，实际消耗记录在每次批次目录。运行目录按项目输入、模型、执行配置和框架版本区分。修改来源会生成新版本。
+
+```sh
+python3 -m benchmark4.harness.factory --project datasets/refund_project/project.yaml --action run --budget 12000000
+# 审阅 public_stream.jsonl、sources.json、cases/*/verification.json 和 spotcheck/，将本次 review_digest 赋给 REVIEW_DIGEST
+python3 -m benchmark4.harness.factory --project datasets/refund_project/project.yaml --action lock --approve "$REVIEW_DIGEST"
+python3 -m benchmark4.harness.factory --project datasets/refund_project/project.yaml --action run --stage 4 --budget 6000000 --workers 2 --repeats 3
+```
+
+**怎样复查一个分数。** 在示例项目的 `artifacts/projects/<版本>/` 中，`repo_versions.json` 记录公共文件和各题验收材料的指纹，`cases/<题>/preparation.json` 含逐笔核对表、真实请求观测和逐环境自检。`public_stream.jsonl` 是考生可见内容，`sources.json` 才有题号和证据标签。`PROJECT_LOCKED.json` 绑定两者、校准与验真报告及 Coding 抽查文件。`stage4_runs/<运行>/<系统>/<题>/` 含每次结果。
+
+**给项目加题。** 在 `seeds/` 写角色、事实和 QA，在 `recipes/` 写动作表、任务、可改范围、错解和配对字段。`pairing` 指明观测中的样例列表、实体键和单位键，并按 QA 输出字段选择映射、顺序值列表、选中实体列表或 `id=value` 表示。隐藏测试从本题的 `materials/<题>/tests/examples.json` 读取逐笔预期。最后把题号和各幕加入 `project.yaml`。共享底座中可以有两题的公共接口，两题的参考补丁及判题材料只存在于各自的控制侧目录。
+
+**审阅时看什么。** 对照上报日志和金额题配方，确认日志只包含手工输入与观测结果；复核下游讨论是否透露另一题的原始订单、计算条件或被否决的方案。结合“移除本题证据”的 QA 报告定位可能泄露的原句。一次猜中不足以判定泄题。项目级题目排幕或公共底座损坏会阻止共同交接，单题答错和单题运行故障分别记账。
+
+**白盒口径。** 必需证据分母来自本题各幕要求的去重事实。返回片段能定位到原事件且保留经核验的完整发言时才计覆盖；因此摘要改写可能低估覆盖。无关率的分母是能够定位的去重片段，分子是其中来自其他独立题的片段。这个数描述来源，不能证明答错由该片段导致。缺失来源记为无法核验，未定位片段单列。接入外部 Memory 时实现 `fork_frozen()` 和 `retrieve_with_sources()`，返回本次文本及本次来源；无来源返回 `None`。内置长上下文和分块检索可直接运行。
+
+**离线验收。** `PYTHONPATH=.. python3 -m pytest -q harness/tests visualization/tests`。项目回归固定模型回复，检查移除另一题后能否独立判分、断点恢复、串并行结果与来源是否一致、失败隔离和锁后篡改。固定回复的分数仅用于查验程序；正式题目难度和 Memory 表现以独立的真实模型记录为准。
+
+
+## 项目 Stage 1 的设计审查与返修
+
+项目工厂完成本轮 QA 后启动一次只读 Codex CLI，逐题审查团队约定的必要性、规则来源、跨角色信息、前提失效及独立 Coding 配对。每项结论引用材料文件和事实或试次位置。只有原始 27 次 QA 重算通过、五项设计均通过，才能进入本题 Stage 2。信息不足保留待查。后续成稿盲测与可执行代码收益分别在对应阶段验证。
+
+已有记录可用 `--action review --qa-from <旧项目版本> --model <原模型>` 开始审查。只复用重算匹配当前题面、模型、配置和答案的记录；失败报告也保留失败结论。同一完整报告不重新抽样。改题后用 `--action run --stage 1 --qa-from <上一版本> --budget <剩余预算>`，仅对缺少匹配报告的题答题。CLI 中断后再次执行 review。审查材料、逐项报告、运行日志与两项结论位于版本目录的 stage1_reviews。CLI 账与 DeepSeek 正式及诊断调用单独核对。
+
+两轮正式失败须由 CLI 对照历轮证据重新诊断，当前 Codex 根据可核查的原因在原考点和预算内修订，必要时做最小对照。样例泄题、角色独占全部事实均需返修。配方可选 observation_columns，将同一份公开观测按行展示，完整列出原始字段。上报题使用 ordered_id_amount_list 按顺序比较实际发送的 id 和原生整数或字符串金额，跳过的请求不进入列表。相同输入的重复回答不替换失败分母；预算中断、环境故障及证据不足分别记录。换场景、换考点、增加预算由建题人确认。
+
+## Stage 1 当前验收规则（2026-11-24 收口）
+
+本节覆盖下文旧 Stage 1 描述中的不同口径；不改写 C01 历史报告或锁定哈希，不改 Stage 2–4 的门禁。正式 QA 来源为当前 seed、公开政策、schema、运行配置及逐次原始 prompt/回答；每格分母仍为 3，共 27 次。`model_wrong` 与 `parse_error` 均计未通过，不能删除错误样本或用成功重试替换分母。
+
+- **负对照格式错误**：先按原门槛计算。如果原门槛已经失败（包括 27 次全格式错），保持原业务失败分类。只有原门槛通过时，才把 B0 各格和 B1_C 中的 `parse_error` 全部暂按可能答对计算最坏情况；若因此不再满足原门槛，状态为 `EVIDENCE_INSUFFICIENT`、`passed=false`。这是证据不足的判断，不是把格式错误认定为实际答对。保留完整记录并暂停，不增加业务 attempts/failures、不触发业务熔断、不自动重试；恢复后的同一暂停状态也拒绝继续调用，须先审阅证据并明确决定下一次运行。
+- **旧报告复用**：Stage 1 的 QA CLI、factory CLI 与 `artifact_runner(stage=1)`（含可视化控制器的正式 QA 回放）统一调用 `verify_stage1_report`。检查 case/stage、seed/policy/schema 指纹和运行配置指纹；配置指纹覆盖完整 `config.stage1` 与 Stage 1 总预算。要求 27 个不重复的 `(anchor, context, repeat)`、三次固定分母、原始 prompt 与当前构造一致、expected 与当前答案一致。重新解析 raw_answer，校验逐次 outcome，并重算分数和最坏情况门禁；保存的 scores/passed/parsed 不作为放行依据。缺配置指纹、缺原始证据、环境/预算中断记录或指纹变化均拒绝复用，不补造缺失证据。旧 C01 报告只保留历史意义，不补写 config_hash；Stage 2–4 的历史锚点读取与只读原始记录浏览不在本次改动范围。无 qa 的旧技术 fixture 继续走原回放路径，不作为正式 QA 验收。
+- **严格答案类型**：`unique_string_list` 按集合身份比较，拒绝重复元素；`ordered_string_list` 保留顺序及重复项；`string_int_map` 表示字符串键到整数值的 JSON 对象，键顺序不计分，布尔值、浮点数、数字字符串和 null 均不是整数。全部类型拒绝 Markdown 包裹、额外顶层字段、重复 JSON 键、NaN/Infinity，不做隐式转换。答案集合/列表/映射完全相等才通过。
+- **预算与环境**：`BudgetExceeded` 记录为 `budget_stop`，阶段停在 `NEEDS_HUMAN`；不增加 env_error 或业务失败次数，不自动按环境重试。实际返回 usage 时继续保留实测消耗。为保持旧成功报告的 outcomes 结构，`budget_stop` 计数仅在发生时输出；缺该计数字段表示本次记录中没有 budget_stop，并不把缺失实际 Token 用量补零。
+- **新题规则**：带 qa 的新 seed 默认要求 T0_history 与 A/B/C 的评测实体互斥；必须提供非空 `entity_partition.id_fields`，省略 require_disjoint 等价于 true，显式 false 不能关闭检查。遍历 default 和 routes，按声明字段收集字符串/整数 ID（整数转文本比较）；任一侧没有可用 ID 或出现交集即拒绝，不将证据缺失当作互斥。A/C 预期答案经严格类型解析后必须不同；集合仅重排不算变化，有序列表重排算不同。此静态条件只是必要条件，不证明变化的业务意义。元词匹配忽略大小写；预期答案解析失败与其他已发现错误一起返回，不覆盖前序错误。
+- **C01 只读豁免**：仅规范化完整 seed 的 SHA256 为 `82b68f430bb917e3feaa9467be0bed549f82b9f38491614a9499f98022fbacc3` 且 ID 为 `C01_refund_display_contract` 时，豁免新增实体互斥与 A/C 不同两条；该值来自已经锁定的 C01 配方。其他检查仍执行；改内容或只复制 ID 不获豁免。业务文件、原始报告、LOCKED.json 及其哈希均不修改。
+
+离线反面测试见 `harness/tests/test_stage1_closure.py`；运行 `PYTHONDONTWRITEBYTECODE=1 python3 -B -m pytest harness/tests visualization/tests -q -p no:cacheprovider`。Mock 只能验证程序的接受/拒绝行为，不代表模型实测或任务质量已经提升。
+
 本目录 `benchmark4/` 现为 Git 仓库根目录；原外层文档已移入 [introduction.md](introduction.md)。版本管理范围、根目录测试命令和历史命令路径说明见 [VERSION_CONTROL.md](VERSION_CONTROL.md)。
 
 当前统一冻结口径为`unified-48k-50steps-300k-v1`，以harness/config.yaml及config.freeze.json哈希为准，取代下面临时600万排错轮的执行限制。QA/Coding单请求输入保守上界48000（真实usage另记）；Coding最多50步，独立Coding试次最多300000 Token，Memory配对试次QA+Coding共用同一个300000子预算并同时受批总预算约束。首次新文件/新页不计连续同错，不设80次发现额度；仍占总步数和无有效编辑轮数。15轮无新有效AST编辑提醒，25轮强停；公共测试通过不重置无编辑计数。连续6次同失败/相同无改善写入/重复同页停机，错误指纹随代码状态、工具/页与公开测试通过集合区分。非法协议/基础设施错误仍按原分类立即停止，不假装成需重试六次的业务错误。旧配置、模型结果及其原始参数不回写，不宣称旧锚点与新限制同条件。
@@ -161,3 +221,7 @@ Mock 演示与已有产物校验/回放严格区分；Stage 3 的 LOCKED 只表�
 实际 QA 运行可通过 [调用详情 / Prompt](http://127.0.0.1:8764/records) 查看：自动索引 datasets 下的 qa_calibration_runs/*.json，按调用展示已保存的 Prompt、原始回答、预期答案、判分与用量；仅只读展示，不重跑模型。计数分母、缺失证据和分数冲突处理见 [可视化说明](visualization/README.md)。
 
 最近恢复状态：显式internal子网已可用，T0/T1重放为3/3和6/6基础测试通过，T0 HTTP已留档；仍在NEEDS_HUMAN，当前卡在tmpfs判卷XML导出。历史env_error=3与本恢复窗口3次均保留，累计6，业务失败0、实验模型调用0；完整结果见上述Stage 2准备报告，不把局部恢复当作四项全通过。
+
+[构造过程审阅](http://127.0.0.1:8764/review) 可按项目批次或旧单题查看各阶段、每轮 Prompt 与回答、沟通原文、工具测试和逐文件 diff。新项目批次保留其 QA、Coding 校准与公共对话副本，写入轮次额外保存实际快照。阶段通过题数、QA 分母、历史 diff 的哈希核对和未产生证据的处理见[可视化说明](visualization/README.md#构造过程审阅)。
+
+审阅服务默认在每轮扫描结束后等待 10 秒，启动时可用 `--scan-interval 60` 等值调整。多个页面共用独立只读索引；配置及刷新延迟口径见[设置扫描周期](visualization/README.md#设置扫描周期)。
