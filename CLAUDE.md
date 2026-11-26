@@ -39,6 +39,7 @@ codex exec resume --last "<follow-up>"
 ```
 
 Briefing rules:
+- Files on this machine are TSD-protected (bare git may see `%TSD-Header-###%` bytes). For git staging/commits follow `~/.claude/skills/push-gitlab-tsd/SKILL.md`; its scripts carry a quarantine attribute, so invoke them as `/bin/sh <script> <paths>` rather than executing them directly. Bare `git status` can report false modifications; confirm with `git show HEAD:<path> | cmp - <path>`.
 - Always restate the relevant invariants. Codex does not read this file's intent automatically.
 - Real model calls, real Docker runs, `--action run`/`lock`, or any budget-spending action still need explicit user authorization first; pass the approved `--budget` in the brief.
 - Ask Codex to report: files changed, commands run with their real output, test pass/fail counts, and anything it couldn't verify.
@@ -54,7 +55,7 @@ The project is in the design phase: **no backward compatibility**. Code that onl
 
 ## What this is
 
-CodeTeamMem: a benchmark framework that measures whether a "team memory" system (a Memory adapter that ingests a simulated multi-role team chat history) produces a net gain on downstream QA and executable Coding tasks. Docs are in Chinese. `SPEC.md` is the **read-only** master spec (file mode is r--r--r--, don't edit it). `README.md` is an append-by-date experiment log plus the current rules. `STAGE1.md` holds the formal Stage 1 decisions, `DESIGN.md` the dataset design discussion, and `VERSION_CONTROL.md` the git scope. `all_code.txt` is a large concatenated snapshot, not a source of truth.
+CodeTeamMem: a benchmark framework that measures whether a "team memory" system (a Memory adapter that ingests a simulated multi-role team chat history) produces a net gain on downstream QA and executable Coding tasks. Docs are in Chinese. `SPEC.md` is the **read-only** master spec (file mode is r--r--r--, don't edit it). `README.md` is an append-by-date experiment log plus the current rules. `DESIGN_V2.md` holds the current design decisions (legacy STAGE1.md and DESIGN.md were retired), and `VERSION_CONTROL.md` the git scope. `all_code.txt` is a large concatenated snapshot, not a source of truth.
 
 ## Commands
 
@@ -77,15 +78,15 @@ python3 -m benchmark4.harness.factory --project datasets/refund_project/project.
 python3 -m benchmark4.harness.factory --project ... --action run --budget N
 python3 -m benchmark4.harness.factory --project ... --action lock --approve "$REVIEW_DIGEST"
 
-# Legacy single-case Stage 4 (refuses to call models unless --execute-memory is given)
-python3 -m benchmark4.harness.run_memory_benchmark --dataset PATH --case ID --adapters long_context naive_rag
+# V2 offline design compiler (writes compiled artifacts)
+python3 -m benchmark4.harness.compiler --project datasets/refund_v2/project.yaml
 
 # Local status dashboard (http://127.0.0.1:8764) and its control CLI
 python3 -m benchmark4.visualization.server
 python3 -m benchmark4.visualization.control create --demo
 ```
 
-Some Stage 3/4 tests depend on local C01 artifacts under `datasets/*/cases/`. Those artifacts are gitignored, so a fresh clone can't run the full suite.
+Offline tests use self-contained fixtures and kept project sources; legacy C01 run records are not test inputs.
 
 Real model runs read `CODETEAMMEM_MODEL`, `CODETEAMMEM_BASE_URL`, `CODETEAMMEM_API_STYLE` (`responses`) and provider keys (`CODETEAMMEM_API_KEY`/`ARK_API_KEY`) from `.env`. Docker image names are in `harness/config.yaml`. Don't trigger real model or Docker runs unless the user explicitly authorizes them with a budget.
 
@@ -93,16 +94,16 @@ Real model runs read `CODETEAMMEM_MODEL`, `CODETEAMMEM_BASE_URL`, `CODETEAMMEM_A
 
 **Four-stage pipeline** (`harness/factory.py`; when `--project` is passed it dispatches to `harness/project_factory.py`):
 1. **Seed validation + QA calibration**: `validate_seed.py` and `run_qa_calibration.py`. Each case is checked with three anchors, B0 (no context), B1 (single role) and B2 (full), across contexts A_static/B_irrelevant/C_changed with 3 repeats each, for 27 attempts. Counterfactual gate: B0 ≤1/3, B2 ≥2/3, B1_C < B2_C. Reports are recomputed from raw prompts and answers by `verify_stage1_report`; stored scores or `passed` flags are never trusted. `stage1_design_review.py` runs a read-only Codex CLI design review.
-2. **Docker code base + Coding calibration**: `prepare_stage2.py`, `run_coding_calibration.py`, `coding_sandbox.py`, `coding_protocol.py`. The reference patch must pass, the baseline must fail, and each named wrong solution must hit a specified assertion. `docker/external_world_service` returns objective state per world profile and is hidden from the workspace container.
-3. **History generation**: `act_stream_builder.py`, `run_stage3.py`, `project_history.py`. An act state machine with a FactLedger (facts unlocked per role and act), symbol checks against an AST manifest (`symbol_extract.py`, `stream_vocabulary.py`) and blind-test verification. The output is locked: `LOCKED.json` / `PROJECT_LOCKED.json` pin artifact hashes.
-4. **Memory exam**: `run_memory_benchmark.py`, `project_exam.py`, `memory_coding.py`, `memory_scoring.py`. Each Memory adapter ingests the public stream once. Every query uses an isolated frozen view, and one retrieval is shared by the paired QA and Coding attempts. The output is a whitebox score (store/retrieval support, dead-end pollution) plus a blackbox leaderboard.
+2. **Docker code base + Coding calibration**: `project_coding.py`, `run_coding_calibration.py`, `coding_sandbox.py`, `coding_protocol.py`. The reference patch must pass, the baseline must fail, and each named wrong solution must hit a specified assertion. `docker/external_world_service` returns objective state per world profile and is hidden from the workspace container.
+3. **History generation**: `act_stream_builder.py`, `calls.py`, `project_history.py`. An act state machine with a FactLedger (facts unlocked per role and act), symbol checks against an AST manifest (`symbol_extract.py`, `stream_vocabulary.py`) and blind-test verification. The output is locked: `LOCKED.json` / `PROJECT_LOCKED.json` pin artifact hashes.
+4. **Memory exam**: `project_exam.py`, `project_coding.py`, `memory_scoring.py`. Each Memory adapter ingests the public stream once. Every query uses an isolated frozen view, and one retrieval is shared by the paired QA and Coding attempts. The output is a whitebox score (store/retrieval support, dead-end pollution) plus a blackbox leaderboard.
 
 **Memory adapters** (`harness/memory_adapters/`): implement `ingest`, `retrieve`, `dump_memories`, `fork_frozen()` and `retrieve_with_sources()` (return `None` sources if attribution is unavailable). Built-in baselines are `long_context` (concatenate everything) and `naive_rag` (600/80-char chunks, TF-IDF, top-6). Never pass fact_ids, gold, expected answers or hidden tests to adapters.
 
 **Execution limits** live in `harness/config.yaml` (policy `unified-48k-50steps-300k-v1`, hash-frozen in `config.freeze.json`) and are read through `limits.py`. `budget_guard.py` provides `BudgetGuard` (token budgets; `BudgetExceeded` → `budget_stop` / `NEEDS_HUMAN`) and `ProgressGuard` (no-edit warn/stop, stall detection). Change the config only by an explicit, reviewed decision.
 
 **Data layout**:
-- `seeds/`: case recipes. `seed_template.yaml`; C01 is locked, C02 is a draft.
+- `domains/` and `datasets/refund_v2/`: V2 domain, slot and recipe inputs; root legacy seeds and refund_pilot tracked sources are retired.
 - `datasets/<name>/`: `project.yaml` (cases, people, act schedule), `recipes/`, `materials/<case>/` (control-side tests, hidden from candidates), `repo_base/` (shared code base), and gitignored `artifacts/` and `cases/` holding run evidence.
 - `visualization/`: a stdlib HTTP server plus SQLite store and a serial controller. Gates are approved via the CLI and never auto-approved; a second failure in the same stage opens a circuit with no reset.
 

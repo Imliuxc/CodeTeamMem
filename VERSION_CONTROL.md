@@ -12,6 +12,6 @@
 python3 -m pytest harness/tests visualization/tests -v
 ```
 
-部分 Stage 3/4 测试仍依赖上述本地 C01 产物及其冻结路径。仅克隆代码并不足以复现完整测试套件；将这些依赖改为可移植测试夹具属于后续工作。本次提交不改写历史产物或冻结哈希。
+cleanup batch 1 已将 C01 本地产物依赖改为自足测试夹具或保留项目源码。V2 的 domains、slot、recipe、compiler 源文件纳入版本管理；编译生成的 artifacts 不纳入。历史产物与冻结哈希不改写。
 
 现有模块使用 `benchmark4` 包名。需要运行 `python3 -m benchmark4.harness.<模块>` 时，可在仓库根目录设置 `PYTHONPATH=..`；历史文档中的外层相对路径命令应结合这一目录调整使用。

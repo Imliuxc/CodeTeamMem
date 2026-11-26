@@ -25,13 +25,7 @@ python3 -m benchmark4.visualization.control step --run RUN_ID
 
 将 RUN_ID 替换为 create 返回的 id。命令选项 `--url http://127.0.0.1:其他端口` 写在子命令前。`step` 不自动批准 Gate；`approve` 不执行下一阶段。完成 Stage 2 并确认 Gate 后，每个 `step` 仅执行 Stage 3 的一轮，最后一轮附带整段验真。
 
-接入已有产物（这些命令不会生成数据或启动模型）：
-
-```sh
-python3 -m benchmark4.visualization.control create --dataset /absolute/dataset --case CASE_ID
-python3 -m benchmark4.visualization.control create --dataset /absolute/dataset --all
-python3 -m benchmark4.visualization.control step --run RUN_ID --case CASE_ID
-```
+旧单题 artifact replay 创建入口已退役；控制器目前只保留 `--demo` 技术演示。正式项目请用 `harness.factory --project`。只读历史记录页面保留；V2 五阶段看板留到 batch 2。
 
 多 Case 运行每次控制必须明确选一题；无自动批量调度。首次失败后，先 `retry --run RUN_ID` 准备重试，再 `step`；第二次同阶段失败即熔断，CLI 无重置或继续入口。Mock 可用 `create --demo --fail-stage 1` 演示失败路径（阶段可选 1–4），不会混入正式数据集。
 

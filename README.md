@@ -1,3 +1,9 @@
+## 2026-11-26：cleanup batch 1 当前边界
+
+本批删除旧单题入口、根 seeds、refund_pilot 跟踪源码及旧 DESIGN/STAGE1 文档；不改历史运行记录。`factory --project` 仍保留 refund_project/refund_four 的四阶段项目路径，V2 编译使用 `python3 -m benchmark4.harness.compiler --project datasets/refund_v2/project.yaml`。五阶段执行器与看板转换留到 batch 2；编译会生成 artifacts，验收须使用临时副本以保护现有记录。设计审查的标准附件改为 SPEC、DESIGN_V2、README。
+
+测试清理口径：旧单题 CLI、固定矩阵专属计数、C01 专属记录与旧回放可移除；仍由项目模式或共享模块执行的预算、分母、严格解析、原始证据、重试隔离、熔断、角色隔离与哈希完整性规则必须保留回归。缺失证据不得补零或当通过；共享调用器缺 usage 时 total_tokens 为 null，known_tokens 保留实测部分，格式错误保留原文及分母，环境/预算/证据暂停独立记账。Mock 结果只验证程序，不构成模型测量。下文过时入口与 C01 豁免描述为历史日志，当前范围以本节为准。
+
 ## 2026-11-26：V2 编译决议
 
 C 情境按前提失效与世界状态触发分别检查适用错解，完整规则见 [DESIGN_V2 §3.4](DESIGN_V2.md#34-失效设计与区分度)。链长计生效版本，历史参数冻结并检查所有旧版本；商品退款保持实付金额，rule_state 为完整对象，模型及相似度/障碍阈值待 pilot。当前编译器 C 分流仍待同步，详见 [compiler README](harness/compiler/README.md)。以下历史日志不代表 V2 验收。
@@ -6,7 +12,7 @@ C 情境按前提失效与世界状态触发分别检查适用错解，完整规
 
 ## 项目模式 v1 · 独立出题、共同历史、并行考试
 
-入口为 `harness.factory --project`。示例在 [退款项目](datasets/refund_project/project.yaml)。旧的单题命令及冻结 C01 仍可按原入口读取。下文按日期追加的实验记录使用各自当时的入口。
+入口为 `harness.factory --project`。示例在 [退款项目](datasets/refund_project/project.yaml)。旧单题 CLI、artifact replay 和 C01 源配方已退役；历史记录保留，不能再用旧入口复验。下文按日期追加的实验记录使用各自当时的入口。
 
 | 步骤 | 工厂做什么 | 验收及来源 |
 |---|---|---|
