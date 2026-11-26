@@ -132,4 +132,3 @@ def validate_dataset(items):
         if s.get('id') in ids: errors.append('duplicate id')
         slots.add(s.get('target_slot')); ids.add(s.get('id'))
     return errors
-

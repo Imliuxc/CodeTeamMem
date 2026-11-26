@@ -21,5 +21,3 @@ def save_stream(path, rows):
 
 def load_stream(path):
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
-
-

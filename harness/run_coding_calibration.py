@@ -370,4 +370,3 @@ class CodingRunner:
         if not report['passed']:
             raise CalibrationFailed('Coding anchors failed','parse_error' if report['outcomes']['parse_error'] else 'model_wrong')
         return True
-

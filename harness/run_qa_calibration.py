@@ -260,4 +260,3 @@ def calibrate_stage1(seed, provider, tokenizer, guard, *, config=None, output=No
         return report
     finally:
         save()
-

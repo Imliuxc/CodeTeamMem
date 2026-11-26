@@ -309,4 +309,3 @@ def test_judge_missing_xml_keeps_raw_pytest_error_evidence(tmp_path,monkeypatch)
     with pytest.raises(EnvError,match='XML read failed'): sandbox.judge(tmp_path,report=report)
     assert json.loads(report.with_suffix('.pytest.json').read_text())['text']=='fixture collection error'
     assert not report.exists()
-

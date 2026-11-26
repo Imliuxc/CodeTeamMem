@@ -45,4 +45,3 @@ class BudgetedCalls:
         result['total_tokens']=None if unknown else known_tokens
         result['budget_accounted_tokens']=self.guard.spent
         return result
-

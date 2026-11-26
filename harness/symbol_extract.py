@@ -35,4 +35,3 @@ def clean_why(source):
             body.pop(0)
             if not body: body.append(ast.Pass())
     return ast.unparse(ast.fix_missing_locations(tree)) + '\n'
-
