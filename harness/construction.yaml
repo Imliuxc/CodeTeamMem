@@ -25,7 +25,7 @@ instances:
   frozen_values: [false, true]
   id_bytes: 12
 review: {sample_ratio: 0.10, include_borderline: true}
-models: {generator: null, verifier: null, family: DeepSeek}
+models: {generator: deepseek-v4-pro-ga-260813, verifier: deepseek-v4-1-flash-260910, family: DeepSeek}
 keyframe: {max_attempts: 3}
 qa:
   apply: {instances_per_case: 10, min_instances_per_memory_point: 2}
