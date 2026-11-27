@@ -11,6 +11,7 @@ import yaml
 from benchmark4.visualization.store import Store
 from benchmark4.visualization.control import Controller, Conflict
 from benchmark4.visualization.server import make_handler
+from benchmark4.visualization.recordings import Recordings
 from benchmark4.visualization.demo import fixture
 from benchmark4.harness.factory import Factory
 from benchmark4.harness.common import write
@@ -120,8 +121,9 @@ def test_harness_hooks_and_session():
     assert [r['seq'] for r in seed['skeleton']]==list(range(4))
 
 
-def test_http_loopback_readonly_control_boundary(controller):
-    server=ThreadingHTTPServer(('127.0.0.1',0),make_handler(controller))
+def test_http_loopback_readonly_control_boundary(controller, tmp_path):
+    catalog = Recordings(tmp_path/'datasets')
+    server=ThreadingHTTPServer(('127.0.0.1',0),make_handler(controller, catalog))
     thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
     base='http://127.0.0.1:'+str(server.server_port)
     def req(path,data=None,origin=None):
@@ -217,3 +219,11 @@ def test_demo_missing_verification_fails_without_zero_result(controller,monkeypa
     assert state['status']=='FAILED' and state['completed_stage']==3
     assert set(state['results'])=={'1','2','3'} and '4' not in state['results']
     assert 'missing verification evidence' in state['error']
+
+
+def test_sqlite_guard_rejects_persistent_runtime_before_open():
+    import sqlite3
+    from benchmark4.visualization.store import DEFAULT_ROOT
+
+    with pytest.raises(AssertionError, match='test SQLite database must use tmp_path'):
+        sqlite3.connect(DEFAULT_ROOT/'review.sqlite3')

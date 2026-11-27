@@ -33,21 +33,21 @@ def recheck(inputs, design):
 
 
 @pytest.mark.parametrize('context,amounts,frozen,expected', [
-    ('A', (12000, 9000, 11000), False, 800),
-    ('A', (10000, 10000, 10000), False, 800),
-    ('C1', (10000, 12000, 9000), True, 800),
-    ('C2', (9500, 9000, 9000), True, 800),
+    ('A', (12000, 9000, 11000), False, 600),
+    ('A', (10000, 10000, 10000), False, 600),
+    ('C1', (10000, 12000, 9000), True, 600),
+    ('C2', (9500, 9000, 9000), True, 600),
     ('C2', (9500, 9000, 9000), False, 0),
 ])
 def test_hand_computed_R5101_to_R5105(inputs, design, context, amounts, frozen, expected):
-    order = dict(zip(('paid_cents', 'store_list_cents', 'settled_cents'), amounts), frozen=frozen)
+    order = dict(zip(('paid_cents', 'store_list_cents', 'settled_cents'), amounts), frozen=frozen, created_week=9)
     c = design['contexts'][context]
     assert load_kernel(inputs['slot']['_kernel_path'])(order, c['world'], c['rule_state'], inputs['slot']['constants']) == expected
 
 
 def test_rule_states(design):
-    final = dict(basis='store_list', boundary='le', on_stop='frozen_keep')
-    assert [v['source_event'] for v in design['timeline']['versions']] == ['e1', 'e2', 'e5', 'e6']
+    final = dict(basis='store_list', boundary='le', on_stop='frozen_keep', fee=600, over_threshold_fee=200)
+    assert [v['source_event'] for v in design['timeline']['versions']] == ['e1', 'e2', 'e5', 'e8', 'e6', 'e9']
     for name in ('A', 'B', 'C2'):
         assert design['contexts'][name]['rule_state'] == final
     assert design['contexts']['C1']['rule_state'] == {**final, 'basis': 'paid'}
@@ -165,7 +165,7 @@ def test_C_kind_specific_wrong_paths(inputs, design):
     assert paths['ignore_world']['contexts'] == ['C2']
     assert 'world' not in paths['team_rule_ignore_premise']
     detail = next(c['detail'] for c in design['static_check']['checks'] if c['name'] == 'C_variants_discriminating')
-    previous = {'previous_version_v1', 'previous_version_v2', 'previous_version_v3'}
+    previous = {f'previous_version_v{i}' for i in range(1, 6)}
     for batch in SETS:
         assert set(detail['C1'][batch]) == previous | {'public_default', 'team_rule_ignore_premise', 'over_reaction'}
         assert set(detail['C2'][batch]) == previous | {'public_default', 'ignore_world'}
@@ -231,6 +231,11 @@ def test_impossible_identification_fails_compile(inputs):
 
 def test_original_C1_single_role_shortcut_rejected(inputs):
     inputs['recipe']['contexts']['C1'].pop('world')
+    # Give QA the two newly added numeric proposals as well as boundary.
+    # With carrier billing active, C1 basis is public fallback and stop is inactive.
+    for event in inputs['recipe']['evolution_chain']:
+        if event['id'] in ('e8', 'e9'):
+            event['proposed_by'] = 'qa_engineer'
     design = compile_design(**inputs)
     assert 'per_context_single_role_insufficient' in failed(design['static_check'])
     report = next(c for c in design['static_check']['checks'] if c['name']=='per_context_single_role_insufficient')
@@ -244,12 +249,13 @@ def test_all_context_role_pairs_have_counterexamples(design):
     for roles in report['detail'].values():
         assert len(roles)==5
         assert all(r['alternatives'] and not r['sufficient'] for r in roles.values())
-    assert design['contexts']['C1']['tested_points'] == ['MP1','MP2','MP3']
+    assert design['contexts']['C1']['tested_points'] == ['MP1','MP2','MP3','MP4','MP5']
 
 
 def test_role_holding_all_numeric_values_is_rejected(inputs):
     for e in inputs['recipe']['evolution_chain']:
-        if e['op']=='decide':
+        if e['op']=='decide' and e['id'] != 'e1':
+            # Leak only the final numeric choices, not the old 800 alternative.
             e['proposed_by']='qa_engineer'
     report = compile_design(**inputs)['static_check']
     assert 'per_context_single_role_insufficient' in failed(report)

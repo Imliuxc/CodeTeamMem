@@ -141,7 +141,7 @@ public_policy: >
 
 ### 2.2 slot（Round 3，2026-11-26）
 
-完整源定义如下；候选为3×2×2×3×3=108组，fee和over_threshold_fee为属性，阈值10000和老单费800为常量。
+完整源定义如下；候选为3×2×3×3×3=162组，fee和over_threshold_fee为属性，阈值10000和老单费800为常量。
 
 ```yaml
 slot: clawback
@@ -168,9 +168,11 @@ attributes:
     values:
     - all_zero
     - frozen_keep
+    - keep_all
     phrases:
       all_zero: 承运商停收时全部免追回
       frozen_keep: 承运商停收时未冻结计费订单免追回、冻结计费订单照原规则
+      keep_all: 承运商停收时平台仍承担运费，所有订单照原规则追回
   fee:
     values:
     - 800
@@ -409,7 +411,7 @@ created_week决定周9费率范围，frozen只决定停收时是否保留计费�
 
 ### 3.4 实例：四批隔离与可手算例
 
-history/validation/qa/hidden采用独立ID。新检查纳入每个实例，枚举108个候选组合在固定情境的不同输出集合，要求大小k≥4；情境独立均匀猜测整批命中概率为各1/k乘积，要求≤0.05。不是均匀抽一个共享候选规则。编译从合格池挑选区分wrong_path和属性对照的witness，必要时增加实例，无法满足则失败。
+history/validation/qa/hidden采用独立ID。新检查纳入每个实例，枚举162个候选组合在固定情境的不同输出集合，要求大小k≥4；情境独立均匀猜测整批命中概率为各1/k乘积，要求≤0.05。不是均匀抽一个共享候选规则。编译从合格池挑选区分wrong_path和属性对照的witness，必要时增加实例，无法满足则失败。
 
 |说明ID|情境|paid/store_list/settled（分）|created_week|frozen|预期|手算|
 |---|---|---|---|---|---|---|
@@ -417,7 +419,7 @@ history/validation/qa/hidden采用独立ID。新检查纳入每个实例，枚�
 |R3-legacy|B|11000/9000/10000|8|false|800|标价门槛内，老单保留800|
 |R3-over|C2|9000/11000/10000|9|true|200|冻结计费保留，标价超过门槛收200|
 
-这些为手算说明例，不是模型实测。当前两值on_stop在C2存在不可满足条件：ignore_world的必需witness为非冻结订单，但所有候选都在停收时输出0，k=1。第三候选keep_all尚待确认；在确认前Stage1必须失败，禁止跳过门禁运行Stage2。
+这些为手算说明例，不是模型实测。项目负责人已批准第三候选keep_all：平台仍承担运费，因此停收时所有订单照原规则追回。团队最终值仍为frozen_keep，公开默认仍为all_zero；C2非冻结订单由keep_all提供不同输出，编译仍须逐单验证k≥4及全部必需witness。
 
 
 ### 3.5 错误答法 `wrong_paths.json` 与各版本实现 `impls/`
@@ -441,10 +443,10 @@ history/validation/qa/hidden采用独立ID。新检查纳入每个实例，枚�
 
 `impls/` 目录放编译器按模板生成的 `settle_return` 实现（不调模型），有三种用途：
 - `reference`：现行规矩，会读取 `world` 做分支，作为参考实现；
-- `v1`–`v4`：各历史版本，相邻版本之间的 diff 就是历史里的 `git_diff` 事件（3.2 的 k10）；
+- `v1`–`v6`：各历史版本，相邻版本之间的 diff 就是历史里的 `git_diff` 事件（3.2 的 k10）；
 - 每种错误答法一份：Stage 3 用来验证隐藏测试能抓住它们。
 
-`previous_version_v2` 仅为展示，实际须逐个检查所有旧生效版本（v1、v2、v3）；参数冻结，不套用当前前提回退。链长按生效版本计，本例为 4。模型 ID、`render.max_gold_similarity`、障碍数上限保持 `null` 至 pilot；未定阈值不作门禁。最小编译器已按 C 的 `kind` 分流检查，具体校验口径见 [compiler README](harness/compiler/README.md)。
+`previous_version_v2` 仅为展示，实际须逐个检查所有旧生效版本（v1、v2、v3、v4、v5）；参数冻结，不套用当前前提回退。链长按生效版本计，本例为 6，来源依次为 e1、e2、e5、e8、e6、e9。准入模型为 deepseek-v4-1-flash-260910；`render.max_gold_similarity`、障碍数上限保持 `null` 至 pilot；未定阈值不作门禁。最小编译器已按 C 的 `kind` 分流检查，具体校验口径见 [compiler README](harness/compiler/README.md)。
 
 ### 3.6 不做旧格式兼容
 

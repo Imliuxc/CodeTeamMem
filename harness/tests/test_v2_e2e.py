@@ -17,7 +17,7 @@ def test_compiled_project_stages_one_to_three(tmp_path):
     target=tmp_path/'refund_v2'
     shutil.copytree(ROOT/'datasets/refund_v2',target,ignore=shutil.ignore_patterns('cases','artifacts','__pycache__'))
     config=yaml.safe_load((ROOT/'harness/construction.yaml').read_text())
-    config['stage2']['gate_scoring']='batch_exact'
+    config['stage2']['gate_scoring']='per_instance'
     config['prior_probe']['runs']=2
     config['code_probe']['runs']=1
     config['qa']['repeats']=1
@@ -40,14 +40,14 @@ def test_compiled_project_stages_one_to_three(tmp_path):
                 prior_calls[text]=prior_calls.get(text,0)+1
                 slot=project.inputs[case]['slot']
                 kernel=load_kernel(slot['_kernel_path'])
-                answer={'result':{o['id']:kernel(o,item['snapshot']['world'],{**slot['public_default'], 'on_stop':'frozen_keep' if prior_calls[text]%2 else 'all_zero'},slot['constants']) for o in item['snapshot']['items']}}
+                answer={'result':{o['id']:kernel(o,item['snapshot']['world'],{**slot['public_default'], 'on_stop':'keep_all' if prior_calls[text]%2 else 'all_zero'},slot['constants']) for o in item['snapshot']['items']}}
         else:
             envelope=json.loads(text)
             header=json.loads(envelope['input'][0]['content'])
             source=project.compiled[case]['impls']['reference' if header['team_record'] else 'public_default']
             answer=(dict(tool='finish',arguments={}) if len(envelope['input'])>1 else
                     dict(tool='write',arguments=dict(path='refunds/returns.py',content=source)))
-        return dict(text=json.dumps(answer),usage_tokens=1)
+        return dict(text=('<FINAL>'+json.dumps(answer)+'</FINAL>' if 'result' in answer else json.dumps(answer)),usage_tokens=1)
     def reviewer(bundle, attempt, prompt, schema):
         paths=json.loads((bundle/'manifest.json').read_text())
         assert f'compiled/{case}/skeleton.json' in paths
@@ -57,7 +57,10 @@ def test_compiled_project_stages_one_to_three(tmp_path):
     assert qa['state']['stage']==2
     report=json.loads((project.case_dir(case)/'stage2_report.json').read_text())
     assert report['gate']['passed'] and report['codex_design_review']=='pass'
-    assert report['headroom']==1 and report['single_role_max']==0
+    # The deliberately non-team prior still matches 10 of 62 order answers.
+    assert report['metrics']['prior_probe']['instance_correct'] == 10
+    assert report['metrics']['prior_probe']['instance_denominator'] == 62
+    assert report['headroom']==pytest.approx(26/31) and report['single_role_max']==0
     assert v2_qa.review(project,reviewer=lambda *args:pytest.fail('cached review called model'))['cases'][case]['passed']
     decision=next((project.out/'stage2_reviews').glob('*/decision.json'))
     original=decision.read_text()

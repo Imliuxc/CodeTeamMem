@@ -148,14 +148,15 @@ def summarize(project, case, records):
     per_context = {c:{a:m[scoring] for a,m in ms.items()} for c,ms in context_metrics.items()}
     cfg, slot = project.config, project.inputs[case]['slot']
     probe = [r for r in replayed if r['item']['regime']=='prior_probe']
-    counts = {a:{v:sum(r['choice'][a]==v for r in probe) for v in [*spec['values'],'n/a','ambiguous','no_match']} for a,spec in slot['attributes'].items()}
+    # JSON object keys are strings; keep persisted reports replay-stable for numeric attributes.
+    counts = {a:{str(v):sum(r['choice'][a]==v for r in probe) for v in [*spec['values'],'n/a','ambiguous','no_match']} for a,spec in slot['attributes'].items()}
     denominators = {a:len(probe)-counts[a]['n/a'] for a in counts}
     distribution = {a:{v:n/denominators[a] if denominators[a] else None for v,n in cs.items() if v!='n/a'} for a,cs in counts.items()}
-    classified = {a:sum(counts[a][v] for v in spec['values'])/denominators[a] if denominators[a] else 0.0 for a,spec in slot['attributes'].items()}
+    classified = {a:sum(counts[a][str(v)] for v in spec['values'])/denominators[a] if denominators[a] else 0.0 for a,spec in slot['attributes'].items()}
     minimum = cfg['prior_probe'].get('min_classified_fraction', 0.7)
     if not 0 <= minimum <= 1: raise ValueError('invalid min_classified_fraction')
     team = project.compiled[case]['timeline']['versions'][-1]['state']
-    shares = {a:distribution[a][v] for a,v in team.items()}
+    shares = {a:distribution[a][str(v)] for a,v in team.items()}
     limits = {a:1/len(spec['values'])+cfg['prior_probe']['max_correct_share_margin'] for a,spec in slot['attributes'].items()}
     headroom = rates['oracle_rule']-rates['prior_probe']
     single = max(ms[a]['batch_exact'] for ms in context_metrics.values() for a in regimes if a.startswith('single_role:'))

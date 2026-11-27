@@ -185,7 +185,7 @@ C. clawback 新增 fee=[800,600,500]、over_threshold_fee=[0,200,100]。初始80
 
 D. `models.backbones` 分离 admission flash 和 comparison sol；Gate仅使用admission。sol使用OpenAI官方Responses API，key仅以环境变量名配置、model来自配置，先用官方models列表验证精确ID `gpt-5.6-sol`，不得替换模型。比较证据只写diagnostics，不能进入Gate证据。
 
-当前约束核对：原两值 on_stop 的 C2 ignore_world witness 必须 frozen=false；此时所有候选均输出0，无法满足 min4。增加第三候选 keep_all 的方案尚待用户确认；未确认前不改变候选语义、不越过 Stage 1。
+历史两值约束冲突：原 on_stop 的 C2 ignore_world witness 必须 frozen=false；两值均输出0，无法满足 min4。项目负责人现已批准第三候选 keep_all：停收后平台仍承担运费，所有订单继续照原规则追回。团队 frozen_keep、公开 all_zero 不变；新增候选后仍须通过全部 Stage 1 检查才能进入 Stage 2。
 
 ### 1.11 下一步
 
@@ -348,3 +348,6 @@ D. `models.backbones` 分离 admission flash 和 comparison sol；Gate仅使用a
 4. **论文故事**：以三个研究问题组织——RQ1 只看 QA 能否正确评价团队记忆对写代码的帮助；RQ2 差距来自哪里；RQ3 哪类团队记忆最难用到代码里。先按"数据支持 RQ1"的假设推进，实测不支持再调整。
 5. **辅助分析**：四要素选择题、代码评审题、错误答法归类保留为辅助分析，不进主线（相对第三部分 3.2 的调整）。
 6. **与 COLLABMEM 的对比口径**：待阅读原文后确定，不凭 introduction 草稿下结论。
+
+
+2026-11-27 Round 3 决策：clawback 的 on_stop 增加 keep_all 候选，承运商停收后平台仍承担运费，因此所有订单仍按原规则追回。团队最终值 frozen_keep、公开默认 all_zero 不变；全部162组候选在固定世界状态下枚举，history/validation/qa/hidden 每实例不同输出数至少4、情境独立均匀猜中概率不超过0.05，不能排除低答案空间实例。

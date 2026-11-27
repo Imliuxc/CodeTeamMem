@@ -54,6 +54,9 @@ def test_raw_replay_and_budget(project):
     assert report['complete'] and not report['passed']
     assert report['single_role_max']==1
     assert v2_qa.replay(project,'clawback_01',report)['accuracy']==report['accuracy']
+    persisted = json.loads(json.dumps(report))
+    assert set(persisted['prior_probe']['counts']['fee']) == {'800', '600', '500', 'n/a', 'ambiguous', 'no_match'}
+    assert v2_qa.replay(project,'clawback_01',persisted)['prior_probe'] == report['prior_probe']
     report['records'][0]['raw_answer']='{}'
     with pytest.raises(ValueError,match='outcome'):v2_qa.replay(project,'clawback_01',report)
 

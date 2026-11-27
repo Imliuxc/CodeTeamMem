@@ -87,4 +87,4 @@ Stage 2 同时报告 batch_exact、逐实例 micro、逐 MP micro 与固定分�
 
 答案空间枚举固定context.world下所有原始候选参数组合（不先按公开前提缩减候选），去重输出；所有批次每实例k≥4，概率为独立逐单均匀猜输出的乘积，不是共享规则猜测。chance-corrected=(accuracy−mean(1/k))/(1−mean(1/k))；同批订单和重复不视为独立统计样本。min_answer_space/max_context_guess_prob提前校验，池无区分witness明确失败。
 
-fee作用范围用created_week，周9前800、新单选择fee；over_threshold_fee用于未命中门槛分支。on_stop仍为原两值；其C2非冻结订单恒0，与min4存在不可满足约束，第三候选keep_all等待确认。所有Stage2真实运行必须等待Stage1与离线套件通过。官方OpenAI模型ID需通过models列表精确核对，comparison仅写diagnostics不污染Gate。
+fee作用范围用created_week，周9前800、新单选择fee；over_threshold_fee用于未命中门槛分支。on_stop第三候选keep_all已获项目负责人批准：承运商停收后平台仍承担运费，所有订单按原规则追回；team仍为frozen_keep，public仍为all_zero。162组候选枚举不得排除任何实例。所有Stage2真实运行必须等待Stage1与离线套件通过。官方OpenAI模型ID需通过models列表精确核对，comparison仅写diagnostics不污染Gate。

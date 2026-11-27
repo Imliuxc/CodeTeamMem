@@ -287,4 +287,9 @@ Docker readiness 失败必须在清理自己创建的资源前记录 world 日�
 
 以DESIGN_V2.md的Round 3决定为准：所有QA先推理后严格FINAL JSON（仅解析最终块），construction.qa.max_output_tokens=4096；Gate2 can-do用逐实例率，单角色用角色×情境整批全对率最大值，负对照格式错用可能正确上界；所有错误留在固定分母。机会校正使用独立均匀不同输出基线，每单1/k、整批乘积。
 
-clawback增加fee与over_threshold_fee，created_week显式区别周9前老单与新单，frozen保持独立计费冻结含义；所有实例最少4个候选输出，情境猜中概率≤0.05，编译补例或失败。原on_stop两值与C2非冻结停收witness存在冲突，第三候选方案未获确认前保持失败而不绕过。OpenAI官方Responses比较骨干只写diagnostics，admission flash独立门禁。历史运行不重写，Stage2不是论文正式测量。
+clawback增加fee与over_threshold_fee，created_week显式区别周9前老单与新单，frozen保持独立计费冻结含义；所有实例最少4个候选输出，情境猜中概率≤0.05，编译补例或失败。on_stop第三候选keep_all已批准：平台继续承担运费，停收后仍按原规则追回所有订单；团队最终值frozen_keep与公开默认all_zero不变。全部162组候选在固定world下枚举，四批次全部实例必须k≥4，缺失或不合格实例使编译失败，不作排除。OpenAI官方Responses比较骨干只写diagnostics，admission flash独立门禁。历史运行不重写，Stage2不是论文正式测量。
+
+
+2026-11-27 离线隔离规则：可视化测试 SQLite 连接仅允许当前测试 tmp_path 内数据库或 :memory:；越界连接直接失败，不静默重定向。HTTP 服务测试注入临时 datasets，不把真实 reports 或历史运行记录作为测试输入。
+
+先验逐属性报表的 counts/choice_distribution 使用字符串 JSON 键（例如费用值 600 存为键 "600"），候选匹配仍保持原始值类型。落盘再读取的报表必须通过原始答案重放完整性校验，不能因数字键转换拒绝未改动的证据。

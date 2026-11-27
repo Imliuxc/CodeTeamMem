@@ -17,3 +17,23 @@ def offline(monkeypatch):
     def no_process(*args, **kwargs): raise AssertionError('Docker/model subprocess forbidden')
     monkeypatch.setattr(subprocess,'run',no_process)
     monkeypatch.setattr(subprocess,'Popen',no_process)
+
+
+@pytest.fixture(autouse=True)
+def isolated_sqlite(monkeypatch, tmp_path):
+    """Reject accidental connections to persistent run databases, including reads.
+
+    SQLite readers can update WAL shared memory, so every test database must
+    live below that test's temporary root. Never silently redirect a bad path.
+    """
+    import sqlite3
+    original = sqlite3.connect
+
+    def connect(database, *args, **kwargs):
+        if str(database) != ':memory:':
+            path = Path(database).resolve()
+            assert tmp_path.resolve() in path.parents, (
+                'test SQLite database must use tmp_path: ' + str(path))
+        return original(database, *args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, 'connect', connect)

@@ -30,3 +30,35 @@ def test_answer_space_does_not_exclude_uninformative_rows():
     assert not report['validation']['C2']['passed']
     assert report['validation']['C2']['instances'][0]['count'] < 4
     assert not report['hidden']['C2']['passed']
+
+
+@pytest.mark.parametrize('frozen,week,amount,expected', [
+    (False, 9, 10000, 600),
+    (False, 8, 9000, 800),
+    (True, 9, 11000, 200),
+])
+def test_keep_all_retains_normal_fees_after_carrier_stop(frozen, week, amount, expected):
+    inputs = load_inputs('datasets/refund_v2/project.yaml', 'clawback_01')
+    kernel = load_kernel(inputs['slot']['_kernel_path'])
+    params = dict(basis='store_list', boundary='le', on_stop='keep_all', fee=600, over_threshold_fee=200)
+    order = dict(paid_cents=11000, store_list_cents=amount, settled_cents=9000, frozen=frozen, created_week=week)
+    assert kernel(order, {'carrier_bills': False}, params, inputs['slot']['constants']) == expected
+    assert kernel(order, {'carrier_bills': True}, params, inputs['slot']['constants']) == expected
+    assert kernel(order, {'carrier_bills': False}, dict(params, on_stop='all_zero'), inputs['slot']['constants']) == 0
+    assert kernel(order, {'carrier_bills': False}, dict(params, on_stop='frozen_keep'), inputs['slot']['constants']) == (expected if frozen else 0)
+
+
+def test_keep_all_compiles_without_relaxing_answer_space():
+    inputs = load_inputs('datasets/refund_v2/project.yaml', 'clawback_01')
+    design = compile_design(**inputs)
+    assert design['static_check']['passed']
+    assert inputs['slot']['attributes']['on_stop']['values'] == ['all_zero', 'frozen_keep', 'keep_all']
+    assert inputs['slot']['public_default']['on_stop'] == 'all_zero'
+    assert design['contexts']['A']['rule_state']['on_stop'] == 'frozen_keep'
+    report = answer_space_report(inputs['slot'], inputs['config'], design['contexts'], design['instances'], load_kernel(inputs['slot']['_kernel_path']))
+    assert set(report) == {'history', 'validation', 'qa', 'hidden'}
+    for contexts in report.values():
+        assert set(contexts) == {'A', 'B', 'C1', 'C2'}
+        for context in contexts.values():
+            assert context['passed']
+            assert all(row['count'] >= 4 for row in context['instances'])

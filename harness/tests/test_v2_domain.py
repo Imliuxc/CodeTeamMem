@@ -17,7 +17,7 @@ def compiled():
 def test_all_candidates_and_wrong_paths_pass_public_tests(compiled):
     inputs, design = compiled
     sources = candidate_sources(inputs, design)
-    assert len([n for n in sources if n.startswith('candidate_')]) == 12
+    assert len([n for n in sources if n.startswith('candidate_')]) == 162
     assert set(design['impls']) <= sources.keys()
     from types import SimpleNamespace
     project = SimpleNamespace(repo=ROOT / 'domains/refund/repo_base',

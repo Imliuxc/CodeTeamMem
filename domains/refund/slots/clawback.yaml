@@ -22,9 +22,11 @@ attributes:
     values:
     - all_zero
     - frozen_keep
+    - keep_all
     phrases:
       all_zero: 承运商停收时全部免追回
       frozen_keep: 承运商停收时未冻结计费订单免追回、冻结计费订单照原规则
+      keep_all: 承运商停收时平台仍承担运费，所有订单照原规则追回
   fee:
     values:
     - 800
