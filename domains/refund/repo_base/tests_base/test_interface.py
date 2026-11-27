@@ -9,7 +9,7 @@ def test_signature():
 
 def test_settlement_shape():
     order = {'id': 'item-a', 'paid_cents': 5200, 'store_list_cents': 7300,
-             'settled_cents': 6100, 'frozen': False}
+             'settled_cents': 6100, 'frozen': False, 'created_week': 9}
     world = {'subsidy_active': True, 'carrier_bills': True}
     result = settle_return(order, world)
     assert type(result) is dict
