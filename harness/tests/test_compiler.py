@@ -56,6 +56,28 @@ def test_rule_states(design):
     assert design['static_check']['passed']
 
 
+def test_premise_public_fallback_explicitly_overrides_team_convention(inputs):
+    premise = inputs['slot']['premises']['P_subsidy']
+    premise['fallback_public_text'] = '无平台补贴时，追回基数按实付金额判断'
+    report = compile_design(**inputs)['static_check']
+    assert 'premise_fallback_overrides_team_convention' in failed(report)
+    detail = next(c['detail'] for c in report['checks']
+                  if c['name'] == 'premise_fallback_overrides_team_convention')
+    assert detail['P_subsidy'] == {
+        'governed_attributes': ['basis'],
+        'declared_attributes': ['basis'],
+        'declaration_in_public_text': False,
+    }
+
+
+def test_premise_public_fallback_covers_every_governed_attribute(inputs):
+    premise = inputs['slot']['premises']['P_subsidy']
+    premise['governs'].append('boundary')
+    premise['fallback']['boundary'] = 'lt'
+    report = compile_design(**inputs)['static_check']
+    assert 'premise_fallback_overrides_team_convention' in failed(report)
+
+
 def test_every_implementation_on_every_instance(inputs, design):
     kernel = load_kernel(inputs['slot']['_kernel_path'])
     states = {v['version']: v['state'] for v in design['timeline']['versions']}

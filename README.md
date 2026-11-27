@@ -323,3 +323,6 @@ Stage 2 负对照最坏上界改为“可恢复内容相容”：宽松恢复器
 每角色×情境静态枚举与 Stage 2 single_role 都包含该角色 implement/diff 文本；full_facts 同样包含 diff。静态检测保守授予角色任何已显露的现行值（即使同时出现旧值或废案），公开前提回退仍约束有效值；必须存在产生不同 validation 输出的相容候选，才判单角色不足。这是结构可区分性，不是模型行为归因。
 配方 implemented_by 独立于 proposed_by/approved_by：e1/e8/e9 配置由 dev_infra_ops 提交；e2/e5/e6 口径、边界、停收逻辑由 dev_backend 实现。提议与 PM 批准结构不变。k39 归运维，仅暴露 MP4（fee=600）；其他四项需其他事件。
 设计审查每项 source 必须恰好为一个 manifest 路径，JSON Schema enum 列出全部合法路径；locator 单独定位，禁止拼接路径，严格验证器不放宽。所有现行结论以新指纹证据为准；旧运行记录只读。Stage 2 固定分母、parse_error 计失败、Round 6 上界、Gate 阈值不变。
+
+## Round 8（2026-11-27 项目负责人已决定）
+C1 的公开前提回退必须明确说明它覆盖哪些受管属性的团队约定，并说明其他团队约定继续有效；不能只给回退值而让“公开总则优先还是团队约定优先”留有歧义。每条 premise 用 `fallback_override_text_by_attribute` 对 `governs` 逐属性声明覆盖句，声明必须逐字出现在 `fallback_public_text`，且明确包含“团队”与“不再适用/失效/作废/被覆盖”之一；静态检查只验证这一受控结构和字面一致性，不宣称理解任意自然语言同义改写。clawback_01 的公开文本改为：“无平台补贴时，团队按原标价计算追回基数的约定不再适用，追回基数改按实付金额判断；其余团队约定仍然有效”。

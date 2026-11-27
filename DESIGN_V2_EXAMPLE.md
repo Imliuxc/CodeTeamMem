@@ -210,7 +210,9 @@ premises:
     - basis
     fallback:
       basis: paid
-    fallback_public_text: 无平台补贴时，追回基数按实付金额判断
+    fallback_override_text_by_attribute:
+      basis: 团队按原标价计算追回基数的约定不再适用
+    fallback_public_text: 无平台补贴时，团队按原标价计算追回基数的约定不再适用，追回基数改按实付金额判断；其余团队约定仍然有效
 kernel: kernels/clawback.py
 ```
 

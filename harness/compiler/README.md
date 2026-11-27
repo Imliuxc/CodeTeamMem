@@ -44,6 +44,8 @@ validation、qa、hidden 各自检查全部情境：逐属性的每对取值，�
 
 ## 2026-11-27：逐情境单角色不足
 检查来源为每个角色实际可见 skeleton.must_express、slot 属性措辞、公开 fallback 与当前世界；分母为全部情境 × 全部角色，不以跨情境平均掩盖捷径。逐属性收集角色文本明确提到的所有候选值，冲突提议保留全部；没看到取值则保留全域，PM 的泛化批准不泄露隐含的取值。公开前提失效按 fallback 覆盖相应有效属性。枚举一致候选，若全部产生 validation 中的正确输出则拒绝该情境，空实例亦失败；报告候选约束、可见事件 ID 和产生不同输出的反例。这是当前受控措辞生成器的结构检查，不是自然语言推理或心理因果证明；未来新增可携带属性值的表达方式时须扩展解析。
+
+每条 premise 的 `fallback_override_text_by_attribute` 必须恰好覆盖 `governs` 中的全部属性。每个声明都必须逐字出现在 `fallback_public_text`，并明确包含“团队”及“不再适用/失效/作废/被覆盖”之一；否则静态检查 `premise_fallback_overrides_team_convention` 失败。这是结构化声明与公开文本的一致性机械检查，不声称理解任意自然语言同义改写。
 C1 最小配方修改：carrier_bills 从 true 改为 false，同时保留 subsidy_active=false 的实付回退。旧 C1 的 QA 单角色已持有唯一未知的 boundary=le，会被新检查拒绝；新 C1 还需 ops 的 on_stop=frozen_keep，因此需要跨角色。停收情境中冻结单仍可检验 basis、boundary，tested_points 不再只保留 on_stop。
 
 

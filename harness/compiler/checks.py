@@ -9,6 +9,26 @@ def check(recipe, project, domain, slot, config, line, ctx, paths, rows, events)
     def add(name, passed, detail=None):
         checks.append(dict(name=name, passed=bool(passed), detail=detail))
     attrs = slot['attributes']
+    premise_fallbacks = {}
+    for name, premise in slot['premises'].items():
+        governed = premise.get('governs', [])
+        declarations = premise.get('fallback_override_text_by_attribute', {})
+        public_text = premise.get('fallback_public_text', '')
+        declared = isinstance(declarations, dict) and set(declarations) == set(governed)
+        phrases = declared and all(
+            isinstance(declarations.get(attr), str)
+            and declarations[attr] in public_text
+            and '团队' in declarations[attr]
+            and any(marker in declarations[attr] for marker in ('不再适用', '失效', '作废', '被覆盖'))
+            for attr in governed
+        )
+        premise_fallbacks[name] = dict(
+            governed_attributes=list(governed),
+            declared_attributes=sorted(declarations) if isinstance(declarations, dict) else [],
+            declaration_in_public_text=bool(declared and phrases),
+        )
+    add('premise_fallback_overrides_team_convention',
+        all(detail['declaration_in_public_text'] for detail in premise_fallbacks.values()), premise_fallbacks)
     exposure = exposure_report(events, slot, line, config.get('history', {}).get('max_memory_points_per_event', 1))
     add('max_memory_points_per_event', all(r['passed'] for r in exposure['events']), exposure)
     add('values_per_attribute_le_3', all(len(a['values']) <= config['alternatives']['max_per_attribute'] for a in attrs.values()))
