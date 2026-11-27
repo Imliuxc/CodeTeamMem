@@ -60,3 +60,5 @@ C1 最小配方修改：carrier_bills 从 true 改为 false，同时保留 subsi
 每角色×情境静态枚举与 Stage 2 single_role 都包含该角色 implement/diff 文本；full_facts 同样包含 diff。静态检测保守授予角色任何已显露的现行值（即使同时出现旧值或废案），公开前提回退仍约束有效值；必须存在产生不同 validation 输出的相容候选，才判单角色不足。这是结构可区分性，不是模型行为归因。
 配方 implemented_by 独立于 proposed_by/approved_by：e1/e8/e9 配置由 dev_infra_ops 提交；e2/e5/e6 口径、边界、停收逻辑由 dev_backend 实现。提议与 PM 批准结构不变。k39 归运维，仅暴露 MP4（fee=600）；其他四项需其他事件。
 设计审查每项 source 必须恰好为一个 manifest 路径，JSON Schema enum 列出全部合法路径；locator 单独定位，禁止拼接路径，严格验证器不放宽。所有现行结论以新指纹证据为准；旧运行记录只读。Stage 2 固定分母、parse_error 计失败、Round 6 上界、Gate 阈值不变。
+
+Round 7 运行注意：源码变更期间不要启动或保留会向真实项目写编译产物的测试进程。进程已经导入的旧实现与稍后读取的磁盘指纹可能不一致。发生同指纹产物差异时必须保留原目录并拒绝覆写；本轮旧 f095c7f5 目录由修改期间的定向测试写入，缺少日志别名检测结果，不用于准入。使用本说明更新后的新指纹重新 check；离线完整套件已在最终代码上通过438项。
