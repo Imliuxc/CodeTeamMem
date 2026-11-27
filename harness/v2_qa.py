@@ -138,6 +138,8 @@ def summarize(project, case, records):
         if row.get('outcome') != outcome: raise ValueError('QA outcome evidence changed')
         replayed.append(dict(answer_spaces=spaces[item['context']], item=item, outcome=outcome, answer=answer or {}, points={r['id']:r['points'] for r in project.compiled[case]['instances'] if r['set']=='validation' and r['context']==item['context']}, choice=classify(project,case,item,answer) if item['regime']=='prior_probe' else None))
     regimes = list(dict.fromkeys(r['item']['regime'] for r in replayed))
+    if project.config.get('stage2', {}).get('gate_scoring', 'per_instance') != 'per_instance':
+        raise ValueError('Gate 2 can-do scoring must be per_instance')
     scoring = 'per_instance'
     metrics = {a:diagnostics([r for r in replayed if r['item']['regime']==a]) for a in regimes}
     rates = {a:m[scoring] for a,m in metrics.items()}
@@ -214,6 +216,7 @@ def calibrate(project, case, provider, tokenizer, guard, *, output=None, persist
                 row.update(raw_answer=measured.get('text'),outcome='budget_stop' if isinstance(exc,BudgetExceeded) else 'env_error',error=str(exc))
                 report['records'].append(row)
                 raise
+            row.update({k:v for k,v in measured.items() if k != 'text'})
             row['usage_tokens'] = measured['usage_tokens']
             try:
                 answer = parse(row['raw_answer'],item['expected'])
