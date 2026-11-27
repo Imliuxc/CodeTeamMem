@@ -1,62 +1,163 @@
 seed: 20261126
-alternatives: {min_count: 3, max_per_attribute: 3}
-prior_probe: {min_classified_fraction: 0.7, runs: 30, models: [], temperature: 0.7, max_correct_share_margin: 0.10}
-code_probe: {runs: 30, max_correct_share_margin: 0.10}
-counterbalance: {siblings_per_slot: candidate_count}
-team: {min_roles_for_required_facts: 2, require_unauthorized_dissent: true}
+alternatives:
+  min_count: 3
+  max_per_attribute: 3
+prior_probe:
+  min_classified_fraction: 0.7
+  runs: 30
+  models: []
+  temperature: 0.7
+  max_correct_share_margin: 0.1
+code_probe:
+  runs: 30
+  max_correct_share_margin: 0.1
+counterbalance:
+  siblings_per_slot: candidate_count
+team:
+  min_roles_for_required_facts: 2
+  require_unauthorized_dissent: true
 difficulty:
-  easy: {attributes: [2, 3], chain_length: [2, 3], obstacles: null}
-  medium: {attributes: [3, 4], chain_length: [4, 5], obstacles: null}
-  hard: {attributes: [4, 6], chain_length: [6, 8], obstacles: null}
-render: {max_regenerations: 2, max_sentences: 3, max_gold_similarity: null}
+  easy:
+    attributes:
+    - 2
+    - 3
+    chain_length:
+    - 2
+    - 3
+    obstacles: null
+  medium:
+    attributes:
+    - 3
+    - 4
+    chain_length:
+    - 4
+    - 5
+    obstacles: null
+  hard:
+    attributes:
+    - 4
+    - 6
+    chain_length:
+    - 6
+    - 8
+    obstacles: null
+render:
+  max_regenerations: 2
+  max_sentences: 3
+  max_gold_similarity: null
 verify:
   full_history_min: 0.6666666666666666
   single_role_max: 0.3333333333333333
   ablation_runs: 3
   oracle_rule_min: 0.9
-  no_memory_max: {formula: inverse_candidate_count_plus_margin, margin: 0.10}
+  no_memory_max:
+    formula: inverse_candidate_count_plus_margin
+    margin: 0.1
 instances:
+  min_answer_space: 4
+  max_context_guess_prob: 0.05
+  created_weeks:
+  - 8
+  - 9
   qa_count: 10
   coding_count: 20
   history_count: 10
   validation_count: 10
   min_discriminating_per_wrong: 2
-  amount_offsets: [-1000, 0, 1000]
-  frozen_values: [false, true]
+  amount_offsets:
+  - -1000
+  - 0
+  - 1000
+  frozen_values:
+  - false
+  - true
   id_bytes: 12
-review: {sample_ratio: 0.15, include_borderline: true}
-models: {generator: deepseek-v4-1-flash-260910, verifier: deepseek-v4-1-flash-260910, family: DeepSeek, same_model_limitation: true}
-keyframe: {max_attempts: 3}
+review:
+  sample_ratio: 0.15
+  include_borderline: true
+models:
+  generator: deepseek-v4-1-flash-260910
+  verifier: deepseek-v4-1-flash-260910
+  family: DeepSeek
+  same_model_limitation: true
+  backbones:
+  - id: flash
+    model: deepseek-v4-1-flash-260910
+    provider: ark_responses
+    purpose: admission
+    api_key_env: ARK_API_KEY
+    base_url_env: CODETEAMMEM_BASE_URL
+  - id: sol
+    model: gpt-5.6-sol
+    provider: openai_responses
+    purpose: comparison
+    api_key_env: OPENAI_API_KEY
+keyframe:
+  max_attempts: 3
 qa:
-  apply: {instances_per_case: 10, min_instances_per_memory_point: 2}
-  element: {types: [rule, premise, boundary, status], options: 4, shuffle_options: true}
-  review: {enabled: true, options: 4}
-  contexts: [A, B, C]
+  max_output_tokens: 4096
+  apply:
+    instances_per_case: 10
+    min_instances_per_memory_point: 2
+  element:
+    types:
+    - rule
+    - premise
+    - boundary
+    - status
+    options: 4
+    shuffle_options: true
+  review:
+    enabled: true
+    options: 4
+  contexts:
+  - A
+  - B
+  - C
   repeats: 3
   temperature: 0
   retrieval_mode: shared_task_query
   call_mode: per_item
-  regimes: [no_memory, system, full_history, oracle_evidence, oracle_rule]
+  regimes:
+  - no_memory
+  - system
+  - full_history
+  - oracle_evidence
+  - oracle_rule
   chance_correction: true
   option_style_check: true
 invalidation:
   max_variants_per_case: 4
   max_premises_per_variant: 2
-  wrong_paths: [team_rule, public_default, previous_version, over_reaction]
+  wrong_paths:
+  - team_rule
+  - public_default
+  - previous_version
+  - over_reaction
   min_instances_per_wrong_path: 2
   partial_scope_ratio: 0.3
-contexts: {near_miss: {enabled: true}}
-discrimination: {min_headroom: 0.5, min_index: 0.2, strong_regime: oracle_evidence, weak_regime: single_role}
-pilot: {cases_per_difficulty: 2}
-coding: {min_fail_per_wrong_path: 2, oracle_rule_min: 0.6666666666666666}
+contexts:
+  near_miss:
+    enabled: true
+discrimination:
+  min_headroom: 0.5
+  min_index: 0.2
+  strong_regime: oracle_evidence
+  weak_regime: single_role
+pilot:
+  cases_per_difficulty: 2
+coding:
+  min_fail_per_wrong_path: 2
+  oracle_rule_min: 0.6666666666666666
 measurement:
-  bootstrap: {seed: 20261126, n_boot: 2000}
-
+  bootstrap:
+    seed: 20261126
+    n_boot: 2000
 budgets:
   stage2: 3000000
   stage3: 20000000
   stage4: 5000000
   stage5: 30000000
-  per_case: {}  # Optional stage2..stage5 overrides; otherwise stage limit.
-
-stage2: {gate_scoring: per_instance} # PENDING USER CONFIRMATION
+  per_case: {}
+stage2:
+  gate_scoring: per_instance

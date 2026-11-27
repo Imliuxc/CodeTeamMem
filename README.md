@@ -282,3 +282,9 @@ Docker readiness 失败必须在清理自己创建的资源前记录 world 日�
 最佳 flash 在同一 oracle validation 上按 micro 高、batch-exact 高、平均 tokens 低、名称排序选出，再测 baseline/最佳的 full_facts 与 prior。headroom 为同配置 oracle micro 减 prior micro；这是探索性观察，不能据此声称留出泛化、独立样本置信度或因果归因。预算以 UTF-8 请求字节保守上界加输出限额预留，以 provider input+output（包含 cached/reasoning）实测 usage 计入；usage 缺失或环境失败停止，未知计费不当作零。原生模式是否产生 reasoning 必须另看响应 output/usage，接受 API 参数本身不证明模型进行了原生推理。Mock 测试仅验证程序行为，不是模型测量。
 
 诊断证据可用 `--summarize-existing <timestamp-dir>` 离线重放：先检查来源文件哈希、请求/响应逐条配对、重建 prompt 和固定计划完整性，再从 raw response 重新提取 FINAL 严格判分、重选最佳配置并核对后续对照计划。写入新的 `replay_audit.json` 与 `REPORT_DETAIL.md`，不覆盖旧报告。报告展开最佳 flash/pro 的剩余错单及可用推理摘录；缺证据拒绝完整汇总。
+
+## 2026-11-26 Round 3 规则决定
+
+以DESIGN_V2.md的Round 3决定为准：所有QA先推理后严格FINAL JSON（仅解析最终块），construction.qa.max_output_tokens=4096；Gate2 can-do用逐实例率，单角色用角色×情境整批全对率最大值，负对照格式错用可能正确上界；所有错误留在固定分母。机会校正使用独立均匀不同输出基线，每单1/k、整批乘积。
+
+clawback增加fee与over_threshold_fee，created_week显式区别周9前老单与新单，frozen保持独立计费冻结含义；所有实例最少4个候选输出，情境猜中概率≤0.05，编译补例或失败。原on_stop两值与C2非冻结停收witness存在冲突，第三候选方案未获确认前保持失败而不绕过。OpenAI官方Responses比较骨干只写diagnostics，admission flash独立门禁。历史运行不重写，Stage2不是论文正式测量。

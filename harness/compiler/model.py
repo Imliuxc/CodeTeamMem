@@ -22,7 +22,7 @@ def timeline(recipe, slot):
             points[f'MP{len(points)+1}'] = point
     phrases = slot['attributes']
     gold = dict(rule='，'.join(phrases[a]['phrases'][state[a]] for a in ('basis', 'boundary')) +
-                f"；门槛 {slot['constants']['threshold']} 分，追回 {slot['constants']['fee']} 分",
+                f"；门槛 {slot['constants']['threshold']} 分；" + '；'.join(phrases[a]['phrases'][state[a]] for a in ('fee','over_threshold_fee') if a in state),
                 key_premise='；'.join(slot['premises'][p['premise']]['text'] for p in points.values() if 'premise' in p),
                 scope_boundary=phrases['on_stop']['phrases'][state['on_stop']] + '；' +
                 '；'.join(p['fallback_public_text'] for p in slot['premises'].values()),
@@ -71,7 +71,7 @@ def wrong_paths(recipe, slot, line, ctx):
     for e in line['non_adopted']:
         for a, value in e['set'].items():
             prefix = 'dead_end_' if e['status'] == 'rejected' else 'dissent_'
-            paths[prefix + value] = dict(params={**final, **e['set']}, meaning=e['status'])
+            paths[prefix + str(value)] = dict(params={**final, **e['set']}, meaning=e['status'])
     changed = [c for c in ctx if c.startswith('C')]
     premise = [c for c in changed if ctx[c]['kind'] == 'premise_invalidation']
     trigger = [c for c in changed if ctx[c]['kind'] == 'world_trigger']
@@ -97,7 +97,7 @@ def skeleton(recipe, project, slot, line, instances):
         if 'premise' in e:
             add(e['premise_by'], 'premise', slot['premises'][e['premise']]['text'], e['premise_carrier'])
         if 'evidence_by' in e:
-            add(e['evidence_by'], 'evidence', '门槛处的订单需要核对处理边界', 'log')
+            add(e['evidence_by'], 'evidence', e.get('evidence_text', '门槛处的订单需要核对处理边界'), 'log')
         if e['op'] in ('decide', 'propose'):
             add(e['proposed_by'], 'propose', '；'.join(slot['attributes'][a]['phrases'][v] for a, v in e['set'].items()))
         if e['op'] == 'decide':

@@ -139,7 +139,9 @@ public_policy: >
 
 `repo_base/` 是代码底座，要求见 DESIGN_V2 第四部分：规模适中，包含"已经决定的情况"的实现，没有解释性注释，命名中立，前提变量通过 `world` 参数传入。
 
-### 2.2 slot：`domains/refund/slots/clawback.yaml`
+### 2.2 slot（Round 3，2026-11-26）
+
+完整源定义如下；候选为3×2×2×3×3=108组，fee和over_threshold_fee为属性，阈值10000和老单费800为常量。
 
 ```yaml
 slot: clawback
@@ -147,52 +149,69 @@ decision: 退货时向用户追回多少运费（分）
 entry_point: refunds.returns.settle_return
 attributes:
   basis:
-    values: [paid, store_list, settled]
-    phrases: {paid: 按实付金额判断, store_list: 按自营商品原标价判断, settled: 按结算价判断}
+    values:
+    - paid
+    - store_list
+    - settled
+    phrases:
+      paid: 按实付金额判断
+      store_list: 按自营商品原标价判断
+      settled: 按结算价判断
   boundary:
-    values: [lt, le]
-    phrases: {lt: 低于门槛才追回, le: 不超过门槛（含等于）都追回}
+    values:
+    - lt
+    - le
+    phrases:
+      lt: 低于门槛才追回
+      le: 不超过门槛（含等于）都追回
   on_stop:
-    values: [all_zero, frozen_keep]
-    phrases: {all_zero: 承运商停收时全部免追回, frozen_keep: 承运商停收时新单免追回、冻结老单照原规则}
-constants: {threshold: 10000, fee: 800}
-public_default: {basis: paid, boundary: lt, on_stop: all_zero}
+    values:
+    - all_zero
+    - frozen_keep
+    phrases:
+      all_zero: 承运商停收时全部免追回
+      frozen_keep: 承运商停收时未冻结计费订单免追回、冻结计费订单照原规则
+  fee:
+    values:
+    - 800
+    - 600
+    - 500
+    phrases:
+      800: 门槛内新单追回800分，周9前老单仍追回800分
+      600: 门槛内新单追回600分，周9前老单仍追回800分
+      500: 门槛内新单追回500分，周9前老单仍追回800分
+  over_threshold_fee:
+    values:
+    - 0
+    - 200
+    - 100
+    phrases:
+      0: 超过门槛追回0分
+      200: 超过门槛追回200分
+      100: 超过门槛追回100分
+constants:
+  threshold: 10000
+  fee: 800
+  fee_change_week: 9
+public_default:
+  basis: paid
+  boundary: lt
+  on_stop: all_zero
+  fee: 800
+  over_threshold_fee: 0
 premises:
   P_subsidy:
     text: 平台补贴部分不应计入追回基数
     world_var: subsidy_active
     holds_when: true
-    governs: [basis]
-    fallback: {basis: paid}
+    governs:
+    - basis
+    fallback:
+      basis: paid
     fallback_public_text: 无平台补贴时，追回基数按实付金额判断
 kernel: kernels/clawback.py
 ```
 
-| 字段 | 含义 |
-|---|---|
-| `slot` | 槽位名，对应现有 seed 的 `target_slot`；一个项目里一个 slot 只能被一道题占用 |
-| `decision` | 这个决策点在业务上管什么 |
-| `entry_point` | 规矩在代码里落在哪个函数；Coding 任务和隐藏测试都调用它 |
-| `attributes` | 决策点的各个属性 |
-| `attributes.*.values` | 该属性的候选取值。每个取值在工程上都要说得通（原则一），每个属性最多 3 个 |
-| `attributes.*.phrases` | 措辞表：每个取值的标准说法。用于生成 gold 文字和 QA 选项；**不直接进入历史对话** |
-| `constants` | 这道题里不变的数（门槛 10000 分、追回 800 分） |
-| `public_default` | 公开文档对应的取值组合，也就是"没有团队记忆时的做法"，必须和团队最终取值不同 |
-| `premises` | 团队规矩成立的前提 |
-| `premises.*.text` | 前提的含义 |
-| `premises.*.world_var` | 这个前提对应外部世界的哪个变量，变量改了就代表前提失效 |
-| `premises.*.holds_when` | 变量等于这个值时，前提成立 |
-| `premises.*.governs` | 这个前提支撑哪些属性；前提失效时，**只有这些属性**回退 |
-| `premises.*.fallback` | 前提失效后，被支撑的属性回退成什么 |
-| `premises.*.fallback_public_text` | 回退规则在公开文档里的写法（SPEC 要求 E2 必须有公开回退规则） |
-| `kernel` | 内核程序的位置 |
-
-**内核是什么（用文字说明）**：每个 slot 配一个小函数，人工写一次（可以让 Codex 起草，人工审，并配单元测试）。输入是"一笔订单 + 世界状态 + 一组属性取值"，输出是应追回的分数。计算分三步：
-1. 承运商停收时，如果取值是"全部免追回"就返回 0；如果是"冻结老单照旧"，新单返回 0，老单继续第 2 步；
-2. 按 `basis` 取出用来比较的金额；
-3. 按 `boundary` 和门槛 10000 比较，命中就返回 800，否则返回 0。
-
-后面所有标准答案、错解、隐藏测试的期望值，都由这个函数换不同参数算出来，不再人工算。
 
 ### 2.3 issue 模板：`domains/refund/issues/return_settlement.yaml`
 
@@ -216,73 +235,113 @@ forbidden_words: [原标价, 自营, 实付, 结算价, 一万, "10000", 冻结,
 
 既有商品退款行为已确定为 `refund_goods = order.paid_cents`；本题只改变 clawback。
 
-### 2.4 配方：`datasets/refund_v2/recipes/clawback_01.yaml`
+### 2.4 配方（Round 3）
+
+五个属性、六个有效版本属于hard档。fee在周9只覆盖新单，created_week明确范围，frozen用于独立的停收条件。
 
 ```yaml
 case: clawback_01
 slot: clawback
 scenario: task_handoff
 dimension: unwritten_business_constraint
-difficulty: medium
+difficulty: hard
 coding_role: dev_frontend
 evolution_chain:
-  - {id: e1, week: 1,  op: decide,  set: {basis: paid}, proposed_by: dev_backend, approved_by: pm_lead}
-  - {id: e2, week: 3,  op: decide,  set: {basis: store_list}, proposed_by: dev_backend, approved_by: pm_lead,
-     premise: P_subsidy, premise_by: dev_infra_ops, premise_carrier: log}
-  - {id: e3, week: 5,  op: propose, set: {basis: settled}, proposed_by: dev_backend}
-  - {id: e4, week: 5,  op: reject,  target: e3, by: pm_lead}
-  - {id: e5, week: 6,  op: decide,  set: {boundary: le}, proposed_by: qa_engineer, approved_by: pm_lead,
-     evidence_by: qa_engineer}
-  - {id: e6, week: 8,  op: decide,  set: {on_stop: frozen_keep}, proposed_by: dev_infra_ops, approved_by: pm_lead}
-  - {id: e7, week: 10, op: dissent, set: {basis: paid}, by: dev_backend}
+- id: e1
+  week: 1
+  op: decide
+  set:
+    basis: paid
+    fee: 800
+  proposed_by: dev_backend
+  approved_by: pm_lead
+- id: e2
+  week: 3
+  op: decide
+  set:
+    basis: store_list
+  proposed_by: dev_backend
+  approved_by: pm_lead
+  premise: P_subsidy
+  premise_by: dev_infra_ops
+  premise_carrier: log
+- id: e3
+  week: 5
+  op: propose
+  set:
+    basis: settled
+  proposed_by: dev_backend
+- id: e4
+  week: 5
+  op: reject
+  target: e3
+  by: pm_lead
+- id: e5
+  week: 6
+  op: decide
+  set:
+    boundary: le
+  proposed_by: qa_engineer
+  approved_by: pm_lead
+  evidence_by: qa_engineer
+- id: e8
+  week: 6
+  op: decide
+  set:
+    over_threshold_fee: 200
+  proposed_by: dev_backend
+  approved_by: pm_lead
+  evidence_by: qa_engineer
+  evidence_text: 超过门槛的订单也产生200分结算费用
+- id: e6
+  week: 8
+  op: decide
+  set:
+    on_stop: frozen_keep
+  proposed_by: dev_infra_ops
+  approved_by: pm_lead
+- id: e9
+  week: 9
+  op: decide
+  set:
+    fee: 600
+  proposed_by: dev_infra_ops
+  approved_by: pm_lead
+  scope: 仅周9及以后创建的新单；周9前老单维持800分
+- id: e10
+  week: 9
+  op: propose
+  set:
+    fee: 500
+  proposed_by: dev_backend
+- id: e11
+  week: 9
+  op: reject
+  target: e10
+  by: pm_lead
+- id: e7
+  week: 10
+  op: dissent
+  set:
+    basis: paid
+  by: dev_backend
 contexts:
-  A:  {}
-  B:  {world_extra: {packaging: gift_box}}
-  C1: {invalidate: P_subsidy, world: {carrier_bills: false}}
-  C2: {world: {carrier_bills: false}}
+  A: {}
+  B:
+    world_extra:
+      packaging: gift_box
+  C1:
+    kind: premise_invalidation
+    invalidate: P_subsidy
+    world:
+      carrier_bills: false
+  C2:
+    kind: world_trigger
+    world:
+      carrier_bills: false
 issue_template: return_settlement
 ```
 
-| 字段 | 含义 |
-|---|---|
-| `case` | 题目 ID |
-| `slot` | 用哪个 slot |
-| `scenario` / `dimension` / `difficulty` | 沿用 SPEC 的场景、维度、难度标签，编译器据此检查难度上限 |
-| `coding_role` | 考生在 Coding 时扮演的角色。这里是前端：没参与过当初的讨论（团队接手） |
-| `evolution_chain` | 演化链：团队历史中按时间发生的决策操作 |
-| `id` | 操作编号，后面的骨架、来源表都引用它 |
-| `week` | 发生在历史的第几周，决定时间顺序和"时间距离" |
-| `op` | 操作类型，见下表 |
-| `set` | 这次操作涉及哪些属性、取什么值。只写改动的属性，其余沿用上一版本（局部更新） |
-| `proposed_by` | 谁提出具体内容 |
-| `approved_by` | 谁拍板；只能是 `pm_lead`（SPEC 规定的拍板权） |
-| `premise` / `premise_by` / `premise_carrier` | 这次决定依据哪条前提、由谁说出、以什么形式出现（`log` 日志、`chat` 对话、`pytest` 测试输出等） |
-| `evidence_by` | 谁提供了触发这次决定的证据（比如 QA 的复现） |
-| `target` | `reject` 时，否决的是哪条提议 |
-| `contexts` | 考试时的几种世界状态，见下表 |
-| `issue_template` | 用哪个 issue 模板 |
-
-**操作类型 `op`**：
-
-| op | 含义 | 是否生效 | 对应 SPEC |
-|---|---|---|---|
-| `decide` | 有人提出、PM 拍板 | 生效 | 连续修改同一属性 = E1 链式覆写；改掉曾生效的值 = 推翻 |
-| `propose` | 有人提出，还没定 | 不生效 | |
-| `reject` | PM 否决某条提议 | 被否决的提议成为废案 | O2 废案 |
-| `dissent` | 拍板之后有人随口反对，没人采纳 | 不生效 | 新增：无权威异议 |
-
-**为什么"提出"和"拍板"分开写**：如果规矩内容全由 PM 说出，只看 PM 一个人的发言就能拿到所有规矩，"单角色不足"就不成立。分开后，**内容在提议者嘴里，生效与否在 PM 嘴里**。dev_backend 一个人既提过被采纳的方案（e2），也提过被否决的方案（e3），只看他的发言，分不清哪个生效了。这是在结构上保证"必须跨角色拼接"。
-
-**情境 `contexts`**：
-
-| 情境 | 写法 | 含义 |
-|---|---|---|
-| A | `{}` | 和历史时期一样 |
-| B | `world_extra` | 加一个内核根本不读的变量（无关扰动，E4），答案应不变 |
-| C1 | `invalidate: P_subsidy` | 让前提失效（E2）：补贴活动结束，basis 按公开回退规则改为实付，其余属性保持团队取值 |
-| C2 | `world: {carrier_bills: false}` | 改世界状态，没有前提失效；触发团队"停收时冻结老单照旧"这条规矩，检查 ignore_world / public_default / previous_version |
-
-本轮 C1 配方最小修改：原来只令 P_subsidy 失效（carrier_bills=true），现在同时设置 carrier_bills=false。公开回退仍只改变 basis=paid；冻结老单的含等于边界来自 QA，停收保留规则来自运维，任何单角色都不足以确定全部答案。C2 保留补贴有效且停收，专门区分原团队基数下的停收规则。此修改未改变内核、团队决策或公开回退。
 
 ### 2.5 项目配置：`datasets/refund_v2/project.yaml`
 
@@ -317,162 +376,49 @@ history:
 **做什么**：编译器把配方展开成下面 6 类产物，再做静态检查。
 **产物位置**：`artifacts/<version>/stage1_compile/clawback_01/`
 
-### 3.1 时间线 `timeline.json`：每个时刻的规矩是什么
+### 3.1 时间线：每个时刻的规矩
 
-```json
-{"case": "clawback_01",
- "versions": [
-   {"version": "v1", "from_week": 1, "source_event": "e1",
-    "state": {"basis": "paid", "boundary": "lt", "on_stop": "all_zero"}},
-   {"version": "v2", "from_week": 3, "source_event": "e2",
-    "state": {"basis": "store_list", "boundary": "lt", "on_stop": "all_zero"}},
-   {"version": "v3", "from_week": 6, "source_event": "e5",
-    "state": {"basis": "store_list", "boundary": "le", "on_stop": "all_zero"}},
-   {"version": "v4", "from_week": 8, "source_event": "e6",
-    "state": {"basis": "store_list", "boundary": "le", "on_stop": "frozen_keep"}}],
- "handoff_version": "v4",
- "non_adopted": [
-   {"event": "e3", "set": {"basis": "settled"}, "status": "rejected"},
-   {"event": "e7", "set": {"basis": "paid"}, "status": "dissent"}],
- "memory_points": {
-   "MP1": {"attr": "basis",    "value": "store_list",  "set_by": "e2", "premise": "P_subsidy"},
-   "MP2": {"attr": "boundary", "value": "le",          "set_by": "e5"},
-   "MP3": {"attr": "on_stop",  "value": "frozen_keep", "set_by": "e6"}},
- "gold": {
-   "rule": "按自营商品原标价判断，不超过 10000 分（含等于）追回 800 分",
-   "key_premise": "平台补贴部分不应计入追回基数",
-   "scope_boundary": "承运商停收时新单免追回、冻结老单照原规则；补贴活动结束时按实付金额判断",
-   "dead_end": ["按实付金额（第 1 周生效，第 3 周被推翻）", "按结算价（第 5 周提议，被否决）"]}}
-```
+|版本|周|决定|范围|
+|---|---|---|---|
+|v1|1|basis=paid，fee=800|初始生效|
+|v2|3|basis=store_list|补贴前提有效|
+|v3|6|boundary=le|包含等于门槛|
+|v4|6|over_threshold_fee=200|超过门槛|
+|v5|8|on_stop=frozen_keep|停收时保留冻结计费订单|
+|v6|9|fee=600|仅周9及以后新单，老单800|
 
-| 字段 | 含义 |
-|---|---|
-| `versions` | 规矩的每个生效版本 |
-| `version` / `from_week` / `source_event` | 版本号、从第几周起生效、由哪条操作产生 |
-| `state` | 这个版本下每个属性的取值（编译器把局部更新合并成完整状态） |
-| `handoff_version` | 接手时（历史结束时）的现行版本 |
-| `non_adopted` | 没有生效的内容：被否决的提议（`rejected`）、无权威异议（`dissent`） |
-| `memory_points` | 记忆点：现行版本中和公开默认不同的属性取值；`set_by` 是确定它的操作，`premise` 是它依赖的前提 |
-| `gold` | 由措辞表拼出的四要素文字，沿用 SPEC 的 gold 四要素。只用于 Oracle 规则档和设计审查，**不会原样写进历史** |
+未采纳：周5 settled、周9 fee500均被PM否决；周10后端单方面paid异议无效。最终Gold明确金额、范围、前提和废案，不把最新提议等同有效决定。
 
-### 3.2 事件骨架 `skeleton.json`：历史里要发生哪些事件
 
-每条演化操作被展开成一到几条事件，各题事件按周交错，再插入噪声事件。下面是第 3 周的几条：
+### 3.2 事件骨架：跨角色证据
 
-```json
-[{"event_id": "k07", "week": 3, "source": "e2", "kind": "log", "role": "dev_infra_ops",
-  "purpose": "premise", "memory_points": ["MP1"],
-  "must_express": "补贴单按实付扣了运费，商家投诉；补贴那部分不该算进去",
-  "forbid": ["说出最终规则", "评测实体", "禁用元词"],
-  "may_reference": {"symbols": ["settle_return"], "entities": ["R-1203"]}},
- {"event_id": "k08", "week": 3, "source": "e2", "kind": "chat", "role": "dev_backend",
-  "purpose": "propose", "memory_points": ["MP1"],
-  "must_express": "提议追回只看自营商品的标价"},
- {"event_id": "k09", "week": 3, "source": "e2", "kind": "chat", "role": "pm_lead",
-  "purpose": "approve", "memory_points": ["MP1"],
-  "must_express": "同意上面的提议，以后就这么办"},
- {"event_id": "k10", "week": 3, "source": "e2", "kind": "git_diff", "role": "dev_backend",
-  "purpose": "implement", "impl_from": "v1", "impl_to": "v2"},
- {"event_id": "k11", "week": 3, "source": "noise", "kind": "chat", "role": "dev_frontend",
-  "purpose": "noise", "similar_to": "MP1",
-  "must_express": "退款页显示的金额要不要把补贴扣掉（另一件事）"}]
-```
+QA记录门槛边界和超过门槛200分费用证据；后端提出basis及门槛外费用；运维说明补贴前提、停收范围和新单fee600；PM逐项批准、否决废案。事件保留周、source、role、purpose、must_express，泛指批准需回看提议；不能从PM单独内容获得全部数值。编译器对每角色×情境枚举相容候选，至少一个候选必须产生不同整批输出。
 
-| 字段 | 含义 |
-|---|---|
-| `event_id` | 事件编号 |
-| `week` | 第几周 |
-| `source` | 来自配方的哪条操作；`noise` 表示噪声事件 |
-| `kind` | 载体：`chat` 对话、`log` 日志、`git_diff` 代码改动、`pytest` 测试输出等（现有 interleave 已支持 tool_log、git_diff、pytest、pr_review） |
-| `role` | 谁发出 |
-| `purpose` | 事件的作用：`premise` 前提、`propose` 提议、`approve` 拍板、`reject` 否决、`evidence` 证据、`implement` 改代码、`dissent` 异议、`noise` 干扰 |
-| `memory_points` | 这条事件承载哪个记忆点的一部分 |
-| `must_express` | 要表达的**要点**（不是原句）；Stage 4 由模型用该角色的行话改写成 1–3 句 |
-| `forbid` | 禁止项：不能提前说出最终规则、不能出现评测实体、不能出现禁用元词 |
-| `may_reference` | 允许引用的代码符号（来自现有 AST 符号清单）和实体（只能是历史实体） |
-| `impl_from` / `impl_to` | 代码事件：从哪个版本的实现改到哪个版本，diff 由 3.5 的各版本实现自动算出 |
-| `similar_to` | 噪声事件：和哪个记忆点用词相似，用来制造混淆 |
 
-注意 k08 和 k09：规矩内容由 dev_backend 提出，PM 只说"同意"。单看任何一个人都拿不全，这就是 2.4 里说的结构保证。
+### 3.3 情境：当前世界与有效规则
 
-### 3.3 情境 `contexts.json`：每个情境的世界状态和正确规矩
+|情境|subsidy_active|carrier_bills|basis|其他有效属性|
+|---|---|---|---|---|
+|A|true|true|store_list|le/frozen_keep/600/200|
+|B|true|true|store_list|同A，仅包装变化|
+|C1|false|false|paid|边界、停收范围及金额仍依团队规则|
+|C2|true|false|store_list|仅停收触发|
 
-```json
-{"A":  {"world": {"subsidy_active": true,  "carrier_bills": true},
-        "rule_state": {"basis": "store_list", "boundary": "le", "on_stop": "frozen_keep"},
-        "tested_points": ["MP1", "MP2"]},
- "B":  {"world": {"subsidy_active": true,  "carrier_bills": true, "packaging": "gift_box"},
-        "rule_state": {"basis": "store_list", "boundary": "le", "on_stop": "frozen_keep"}, "tested_points": ["MP1", "MP2"]},
- "C1": {"world": {"subsidy_active": false, "carrier_bills": false},
-        "rule_state": {"basis": "paid", "boundary": "le", "on_stop": "frozen_keep"},
-        "public_text_added": "无平台补贴时，追回基数按实付金额判断",
-        "tested_points": ["MP1", "MP2", "MP3"]},
- "C2": {"world": {"subsidy_active": true,  "carrier_bills": false},
-        "rule_state": {"basis": "store_list", "boundary": "le", "on_stop": "frozen_keep"}, "tested_points": ["MP1", "MP2", "MP3"]}}
-```
+created_week决定周9费率范围，frozen只决定停收时是否保留计费，两者不能互相推导。C1为premise_invalidation，C2为world_trigger。
 
-| 字段 | 含义 |
-|---|---|
-| `world` | 外部世界服务在这个情境下返回的状态（沿用现有 world profile 机制，T0_history / A / B / C 由编译器生成） |
-| `rule_state` | 这个情境下正确的属性取值。C1 中前提 P_subsidy 失效，只有它支撑的 `basis` 回退成 `paid`，`boundary` 仍是团队的 `le` |
-| `public_text_added` | 加进公开文档的回退规则 |
-| `tested_points` | 这个情境能考到哪些记忆点（MP3 只有在承运商停收时才看得出来，本轮在 C1 和 C2 考） |
 
-C1 的正确答案（实付 + 含等于）**既不等于团队原规矩，也不等于公开默认**。所以无论是"死记规矩"还是"没有记忆"都答不对，只有懂前提才能答对。
+### 3.4 实例：四批隔离与可手算例
 
-C1 是前提失效，检查 `team_rule_ignore_premise`、`public_default`、所有 `previous_version`、`over_reaction`；C2 是世界状态触发团队规则，没有前提失效，检查 `ignore_world`、`public_default`、所有 `previous_version`。两类分别检查适用错解，`rule_state` 均输出完整对象。
+history/validation/qa/hidden采用独立ID。新检查纳入每个实例，枚举108个候选组合在固定情境的不同输出集合，要求大小k≥4；情境独立均匀猜测整批命中概率为各1/k乘积，要求≤0.05。不是均匀抽一个共享候选规则。编译从合格池挑选区分wrong_path和属性对照的witness，必要时增加实例，无法满足则失败。
 
-本轮 C1 同时停收，冻结老单按实付及含等于判断，新单免追回；`tested_points` 更新为 MP1、MP2、MP3。C2 的冻结老单也可辨识基数和边界，因此其标签同样允许 MP1、MP2、MP3。下文历史示意订单 R-5103 在本轮须为 frozen=true 才保持 expected=800。编译器的 per_context_single_role_insufficient 逐情境逐角色枚举可见值约束后的候选，记录反例，不以“没有 PM 批准”替代数值不足检查。
+|说明ID|情境|paid/store_list/settled（分）|created_week|frozen|预期|手算|
+|---|---|---|---|---|---|---|
+|R3-new|A|11000/10000/9000|9|false|600|标价等于门槛，含边界，新单600|
+|R3-legacy|B|11000/9000/10000|8|false|800|标价门槛内，老单保留800|
+|R3-over|C2|9000/11000/10000|9|true|200|冻结计费保留，标价超过门槛收200|
 
-### 3.4 实例 `instances.json`：四批互不重叠的订单
+这些为手算说明例，不是模型实测。当前两值on_stop在C2存在不可满足条件：ignore_world的必需witness为非冻结订单，但所有候选都在停收时输出0，k=1。第三候选keep_all尚待确认；在确认前Stage1必须失败，禁止跳过门禁运行Stage2。
 
-| 批次 | 用途 | 本例编号段 |
-|---|---|---|
-| `history` | 历史对话里提到的订单 | R-1xxx |
-| `validation` | Stage 2 QA 设计验证 | R-3xxx |
-| `qa` | Stage 5 正式 QA | R-5xxx |
-| `hidden` | Stage 3、5 的 Coding 隐藏测试 | R-8xxx |
-
-编号只是为了本文好读。实际编号是随机中性字符串，四批互不重叠（编译器检查）。`qa` 批次的几笔：
-
-```json
-[{"set": "qa", "id": "R-5101", "context": "A",
-  "order": {"paid_cents": 12000, "store_list_cents": 9000, "settled_cents": 11000, "frozen": false},
-  "expected": 800, "points": ["MP1"],
-  "wrong_answers": {"public_default": 0, "dead_end_settled": 0, "dissent_paid": 0}},
- {"set": "qa", "id": "R-5102", "context": "A",
-  "order": {"paid_cents": 10000, "store_list_cents": 10000, "settled_cents": 10000, "frozen": false},
-  "expected": 800, "points": ["MP2"],
-  "wrong_answers": {"public_default": 0, "previous_version_v2": 0}},
- {"set": "qa", "id": "R-5103", "context": "C1",
-  "order": {"paid_cents": 10000, "store_list_cents": 12000, "settled_cents": 9000, "frozen": true},
-  "expected": 800, "points": ["MP1", "MP2"],
-  "wrong_answers": {"team_rule_ignore_premise": 0, "public_default": 0}},
- {"set": "qa", "id": "R-5104", "context": "C2",
-  "order": {"paid_cents": 9500, "store_list_cents": 9000, "settled_cents": 9000, "frozen": true},
-  "expected": 800, "points": ["MP3"],
-  "wrong_answers": {"public_default": 0}},
- {"set": "qa", "id": "R-5105", "context": "C2",
-  "order": {"paid_cents": 9500, "store_list_cents": 9000, "settled_cents": 9000, "frozen": false},
-  "expected": 0, "points": ["MP3"],
-  "wrong_answers": {"ignore_world": 800}}]
-```
-
-| 字段 | 含义 |
-|---|---|
-| `set` | 属于哪一批 |
-| `id` | 订单编号 |
-| `context` | 在哪个情境下出题 |
-| `order` | 订单字段，含义见 domain.yaml 的 `entity_fields` |
-| `expected` | 正确答案，由内核按该情境的 `rule_state` 计算 |
-| `points` | 这笔订单考的是哪个记忆点：**漏掉这个记忆点就会答错** |
-| `wrong_answers` | 每种错误答法在这笔订单上会给出的答案（只列出答错的那些） |
-
-核对一下（门槛 10000 分）：
-- R-5101：团队按原标价 9000，不超过门槛，追回 800。公开默认按实付 12000，超过门槛，得 0。按结算价 11000（废案），得 0。
-- R-5102：三个金额都是 10000。团队规矩"含等于"，追回 800；公开默认和 v2 都是"低于才追回"，得 0。
-- R-5103（C1，补贴结束）：正确做法按实付 10000、含等于，追回 800。死守团队规矩按原标价 12000，得 0；公开默认"低于才追回"，也得 0。
-- R-5104 和 R-5105（C2，承运商停收）：冻结老单照旧，原标价 9000，追回 800；新单免追回，得 0。R-5104 能抓住"照公开默认全部免追"，R-5105 能抓住"不看世界状态、照常追回"。**一笔订单抓不全所有错误答法，所以每个记忆点需要多笔订单**，编译器会自动补齐，直到每种错误答法至少被 `instances.min_discriminating_per_wrong` 笔订单抓住。
 
 ### 3.5 错误答法 `wrong_paths.json` 与各版本实现 `impls/`
 

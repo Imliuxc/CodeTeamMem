@@ -1,18 +1,27 @@
 domain: refund
-roles: [pm_lead, dev_backend, dev_frontend, dev_infra_ops, qa_engineer]
+roles:
+- pm_lead
+- dev_backend
+- dev_frontend
+- dev_infra_ops
+- qa_engineer
 jargon:
-  dev_infra_ops: {对账: 对平, 追回运费: 扣回运费}
-  qa_engineer:   {边界: 卡线}
+  dev_infra_ops:
+    对账: 对平
+    追回运费: 扣回运费
+  qa_engineer:
+    边界: 卡线
 entity: order
 entity_fields:
   id: 订单编号
   paid_cents: 用户实付金额（分）
   store_list_cents: 自营商品原标价（分）
   settled_cents: 与商家的结算价（分）
-  frozen: 是否为结账时已冻结计费条件的老单
+  frozen: 订单是否已冻结计费条件（承运商停收时决定是否保留计费），与创建周独立
+  created_week: 订单创建周；周9以前为费率调整前老单，周9及以后为新单；与冻结计费条件独立
 world_vars:
   subsidy_active: 平台补贴活动是否进行中
   carrier_bills: 承运商是否仍向平台收运费
-public_policy: >
-  通用运费追回规则：按实付金额判断，低于 10000 分追回 800 分，其余为 0。
-  承运商停止收费时，默认所有订单免追回。有本组已确认的约定时按约定办理。
+public_policy: '通用运费追回规则：按实付金额判断，低于 10000 分追回 800 分，其余为 0。 承运商停止收费时，默认所有订单免追回。有本组已确认的约定时按约定办理。
+
+  '

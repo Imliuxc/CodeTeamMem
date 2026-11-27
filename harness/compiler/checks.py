@@ -17,7 +17,9 @@ def check(recipe, project, domain, slot, config, line, ctx, paths, rows, events)
     add('no_single_role_covers_any_point', bool(roles) and all(len(rs) >= config['team']['min_roles_for_required_facts'] for rs in roles.values()), roles)
     from . import load_kernel
     kernel = load_kernel(slot['_kernel_path'])
-    from .instances import identifiability_report
+    from .instances import identifiability_report, answer_space_report
+    spaces = answer_space_report(slot, config, ctx, rows, kernel)
+    add("answer_space", all(c["passed"] for cs in spaces.values() for c in cs.values()), spaces)
     identification = identifiability_report(slot, config, ctx, rows, kernel)
     add('attribute_identifiability', all(r['passed'] for cs in identification.values() for rs in cs.values() for r in rs), identification)
     role_details = {}

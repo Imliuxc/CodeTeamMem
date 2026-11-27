@@ -3,22 +3,64 @@ decision: 退货时向用户追回多少运费（分）
 entry_point: refunds.returns.settle_return
 attributes:
   basis:
-    values: [paid, store_list, settled]
-    phrases: {paid: 按实付金额判断, store_list: 按自营商品原标价判断, settled: 按结算价判断}
+    values:
+    - paid
+    - store_list
+    - settled
+    phrases:
+      paid: 按实付金额判断
+      store_list: 按自营商品原标价判断
+      settled: 按结算价判断
   boundary:
-    values: [lt, le]
-    phrases: {lt: 低于门槛才追回, le: 不超过门槛（含等于）都追回}
+    values:
+    - lt
+    - le
+    phrases:
+      lt: 低于门槛才追回
+      le: 不超过门槛（含等于）都追回
   on_stop:
-    values: [all_zero, frozen_keep]
-    phrases: {all_zero: 承运商停收时全部免追回, frozen_keep: 承运商停收时新单免追回、冻结老单照原规则}
-constants: {threshold: 10000, fee: 800}
-public_default: {basis: paid, boundary: lt, on_stop: all_zero}
+    values:
+    - all_zero
+    - frozen_keep
+    phrases:
+      all_zero: 承运商停收时全部免追回
+      frozen_keep: 承运商停收时未冻结计费订单免追回、冻结计费订单照原规则
+  fee:
+    values:
+    - 800
+    - 600
+    - 500
+    phrases:
+      800: 门槛内新单追回800分，周9前老单仍追回800分
+      600: 门槛内新单追回600分，周9前老单仍追回800分
+      500: 门槛内新单追回500分，周9前老单仍追回800分
+  over_threshold_fee:
+    values:
+    - 0
+    - 200
+    - 100
+    phrases:
+      0: 超过门槛追回0分
+      200: 超过门槛追回200分
+      100: 超过门槛追回100分
+constants:
+  threshold: 10000
+  fee: 800
+  fee_change_week: 9
+public_default:
+  basis: paid
+  boundary: lt
+  on_stop: all_zero
+  fee: 800
+  over_threshold_fee: 0
 premises:
   P_subsidy:
     text: 平台补贴部分不应计入追回基数
     world_var: subsidy_active
     holds_when: true
-    governs: [basis]
-    fallback: {basis: paid}
+    governs:
+    - basis
+    fallback:
+      basis: paid
     fallback_public_text: 无平台补贴时，追回基数按实付金额判断
 kernel: kernels/clawback.py

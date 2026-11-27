@@ -64,6 +64,12 @@ def validate_inputs(project, domain, recipe, slot, config):
     for key in ('qa_count', 'coding_count', 'history_count', 'validation_count', 'min_discriminating_per_wrong', 'id_bytes'):
         if not isinstance(config['instances'][key], int) or config['instances'][key] <= 0:
             raise ValueError(f'instances.{key} must be a positive integer')
+    minimum = config['instances'].get('min_answer_space', 4)
+    probability = config['instances'].get('max_context_guess_prob', .05)
+    if type(minimum) is not int or minimum < 1:
+        raise ValueError('instances.min_answer_space must be a positive integer')
+    if type(probability) not in (int, float) or not 0 < probability <= 1:
+        raise ValueError('instances.max_context_guess_prob must be in (0, 1]')
     if not config['instances']['amount_offsets'] or not config['instances']['frozen_values']:
         raise ValueError('Instance candidate universe must not be empty')
     for name, spec in recipe['contexts'].items():

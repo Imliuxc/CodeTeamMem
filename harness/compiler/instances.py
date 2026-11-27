@@ -10,8 +10,8 @@ def answer(kernel, slot, path, order, world):
 
 def candidates(slot, config):
     amounts = [slot['constants']['threshold'] + offset for offset in config['instances']['amount_offsets']]
-    for paid, store, settled, frozen in itertools.product(amounts, amounts, amounts, config['instances']['frozen_values']):
-        yield dict(paid_cents=paid, store_list_cents=store, settled_cents=settled, frozen=frozen)
+    for paid, store, settled, frozen, week in itertools.product(amounts, amounts, amounts, config['instances']['frozen_values'], config['instances'].get('created_weeks',[8,9])):
+        yield dict(paid_cents=paid, store_list_cents=store, settled_cents=settled, frozen=frozen, created_week=week)
 
 
 def identifiability_requirements(slot, config, context, kernel):
@@ -66,6 +66,12 @@ def generate(slot, config, ctx, line, paths, kernel):
     rng = random.Random(config['seed'])
     pool = list(candidates(slot, config))
     rng.shuffle(pool)
+    attrs = slot['attributes']
+    combos = [dict(zip(attrs, vs)) for vs in itertools.product(*(a['values'] for a in attrs.values()))]
+    minimum = config['instances'].get('min_answer_space', 4)
+    pools = {c:[o for o in pool if len({kernel(o, context['world'], params, slot['constants']) for params in combos}) >= minimum] for c,context in ctx.items()}
+    if any(not p for p in pools.values()):
+        raise ValueError('no orders satisfy instances.min_answer_space')
     relevance = {}
     for name, path in paths.items():
         relevance[name] = [c for c in path.get('contexts', ctx) if any(
@@ -77,6 +83,9 @@ def generate(slot, config, ctx, line, paths, kernel):
     k = config['instances']['min_discriminating_per_wrong']
     for batch in SETS:
         rows = []
+        def unused(c, options):
+            used = [{k:v for k,v in r['order'].items() if k != 'id'} for r in rows if r['context']==c]
+            return [o for o in options if o not in used]
         def append(c, o):
             world, state = ctx[c]['world'], ctx[c]['rule_state']
             expected = kernel(o, world, state, slot['constants'])
@@ -96,9 +105,14 @@ def generate(slot, config, ctx, line, paths, kernel):
             targets = [n for n in paths if c in relevance[n]]
             required = max(k, config['invalidation']['min_instances_per_wrong_path']) if c.startswith('C') else k
             for name in targets:
-                witnesses = [o for o in pool if answer(kernel, slot, paths[name], o, context['world']) != kernel(o, context['world'], context['rule_state'], slot['constants'])]
+                witnesses = [o for o in pools[c] if answer(kernel, slot, paths[name], o, context['world']) != kernel(o, context['world'], context['rule_state'], slot['constants'])]
+                if not witnesses:
+                    raise ValueError(f'answer-space constraint has no wrong-path witness: {batch}/{c}/{name}')
                 while sum(name in r['wrong_answers'] and r['context'] == c for r in rows) < required:
-                    append(c, rng.choice(witnesses))
+                    available = unused(c, witnesses)
+                    if not available:
+                        raise ValueError(f'insufficient distinct wrong-path witnesses: {batch}/{c}/{name}')
+                    append(c, rng.choice(available))
         if batch != 'history':
             for c, context in ctx.items():
                 for req in identifiability_requirements(slot, config, context, kernel):
@@ -106,11 +120,46 @@ def generate(slot, config, ctx, line, paths, kernel):
                         continue
                     if any(r['context']==c and contrast(kernel,slot,context,req,r['order']) for r in rows):
                         continue
-                    witnesses = [o for o in pool if contrast(kernel,slot,context,req,o)]
+                    witnesses = [o for o in pools[c] if contrast(kernel,slot,context,req,o)]
                     if not witnesses:
                         raise ValueError(f"Unidentifiable {batch}/{c}/{req['attribute']}/{req['setting']}: {req['left']} vs {req['right']}")
                     append(c, witnesses[0])
+        import math
+        limit = config['instances'].get('max_context_guess_prob', .05)
+        for c in ctx:
+            def chance():
+                selected = [r for r in rows if r['context']==c]
+                return math.prod(1/len({kernel(r['order'], ctx[c]['world'], p, slot['constants']) for p in combos}) for r in selected)
+            while chance() > limit:
+                available = unused(c, pools[c])
+                if not available:
+                    raise ValueError(f'insufficient distinct orders: {batch}/{c}')
+                append(c, rng.choice(available))
         while len(rows) < counts[batch]:
-            append(rng.choice(list(ctx)), rng.choice(pool))
+            c = rng.choice(list(ctx))
+            append(c, rng.choice(pools[c]))
         records.extend(rows)
     return records
+
+
+def answer_space_report(slot, config, contexts, rows, kernel):
+    """Uniform independent distinct-output guessing; all rows included, no exclusions."""
+    import math
+    attrs = slot['attributes']
+    combos = [dict(zip(attrs, values)) for values in itertools.product(*(a['values'] for a in attrs.values()))]
+    minimum = config['instances'].get('min_answer_space', 4)
+    limit = config['instances'].get('max_context_guess_prob', .05)
+    if type(minimum) is not int or minimum < 1 or not 0 < limit <= 1:
+        raise ValueError('invalid answer-space limits')
+    result = {}
+    for batch in SETS:
+        result[batch] = {}
+        for name, ctx in contexts.items():
+            selected = [r for r in rows if r['set']==batch and r['context']==name]
+            details = []
+            for row in selected:
+                outputs = sorted({kernel(row['order'],ctx['world'],params,slot['constants']) for params in combos})
+                details.append(dict(id=row['id'],outputs=outputs,count=len(outputs),passed=len(outputs)>=minimum))
+            chance = math.prod(1/r['count'] for r in details)
+            result[batch][name] = dict(instances=details,uniform_guess_probability=chance,passed=bool(details) and all(r['passed'] for r in details) and chance<=limit)
+    return result

@@ -10,7 +10,8 @@ def implementation(slot, params, premises=(), world_override=None):
             params.update({{a: premise['fallback'][a] for a in premise['governs']}})
     amount = order[params['basis'] + '_cents']
     hit = amount <= {slot['constants']['threshold']!r} if params['boundary'] == 'le' else amount < {slot['constants']['threshold']!r}
-    value = {slot['constants']['fee']!r} if hit else 0
+    fee = {slot['constants']['fee']!r} if order.get('created_week', 9) < {slot['constants'].get('fee_change_week',9)!r} else params.get('fee', {slot['constants']['fee']!r})
+    value = fee if hit else params.get('over_threshold_fee', 0)
     if not world['carrier_bills'] and (params['on_stop'] == 'all_zero' or not order['frozen']):
         value = 0
     return {{'refund_goods': order['paid_cents'], 'clawback': value}}

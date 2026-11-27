@@ -79,4 +79,12 @@ V2 project.yaml 可设 fallback_subnet_pool，必须为网络边界对齐的 IPv
 
 ## 2026-11-27 Round 2：可辨识先验与双计分
 本节替代旧版整组合 unclassified 与 Stage 2 整批默认口径。所有 QA 和 Coding header 携带 domain.entity_fields，仅释义、不加规则提示。先验枚举全部候选组合；逐属性所有匹配一致才分类，否则 ambiguous；无匹配（含格式错误）为 no_match。由候选宇宙确认不影响当前世界输出的属性为 n/a。每属性分母为 classified + ambiguous + no_match，排除并报告 n/a；team_value_share 仍比较固定团队值，不把公开 fallback 当团队记忆。classified_fraction 至少 prior_probe.min_classified_fraction（默认 0.7），否则证据不足不能通过低先验门禁。
-Stage 2 同时报告 batch_exact、逐实例 micro、逐 MP micro 与固定分母、调用结果分类；多标签实例进入各标签分母，空标签仅进入总体。parse_error 整次所有实例计错。stage2.gate_scoring 默认为 per_instance（PENDING USER CONFIRMATION），可选 batch_exact；阈值不变。本次用户已授权按该默认运行，但长期设计确认仍待定。负对照按相同计分单位把 parse_error 全部视为可能正确构造上界。verification/Stage 5 保留原门禁与按题主统计，并增补 QA micro/MP 诊断；同批实例不视为独立样本。
+Stage 2 同时报告 batch_exact、逐实例 micro、逐 MP micro 与固定分母、调用结果分类；多标签实例进入各标签分母，空标签仅进入总体。parse_error 整次所有实例计错。2026-11-26 用户已决定：Gate2 can-do 固定 per_instance；single_role 取每角色×情境 batch_exact 最大值，不能跨情境先平均；原 PENDING 已取消。负对照按相同计分单位把 parse_error 全部视为可能正确构造上界。verification/Stage 5 保留原门禁与按题主统计，并增补 QA micro/MP 诊断；同批实例不视为独立样本。
+
+## Round 3（2026-11-26 已决定）
+
+所有QA先逐步推理、后严格 `<FINAL>` JSON `</FINAL>`；只解析唯一最终块，块后额外内容、块内围栏、额外键、漏ID、重复键都记parse_error。construction.qa.max_output_tokens默认4096，冻结execution配置不改。can-do逐实例分母为固定全部实例×重复；单角色逐角色×情境分母为配置调用次数，整批全对才计分；格式错全单失败，并在负对照用可能全对上界避免虚假低能力。
+
+答案空间枚举固定context.world下所有原始候选参数组合（不先按公开前提缩减候选），去重输出；所有批次每实例k≥4，概率为独立逐单均匀猜输出的乘积，不是共享规则猜测。chance-corrected=(accuracy−mean(1/k))/(1−mean(1/k))；同批订单和重复不视为独立统计样本。min_answer_space/max_context_guess_prob提前校验，池无区分witness明确失败。
+
+fee作用范围用created_week，周9前800、新单选择fee；over_threshold_fee用于未命中门槛分支。on_stop仍为原两值；其C2非冻结订单恒0，与min4存在不可满足约束，第三候选keep_all等待确认。所有Stage2真实运行必须等待Stage1与离线套件通过。官方OpenAI模型ID需通过models列表精确核对，comparison仅写diagnostics不污染Gate。

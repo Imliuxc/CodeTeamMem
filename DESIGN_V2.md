@@ -175,6 +175,18 @@ slot = **决策点 + ≥ N 个合理候选方案 + 判别器**。现有 seed 的
 5. **探针与验真模型**（用户决定）：用户选择生成与验真均使用 CODETEAMMEM_MODEL=`deepseek-v4-1-flash-260910`。承认同模型生成、验真的相关误差与独立性局限；配置必须显式 `models.same_model_limitation: true` 才允许相同模型。以提高人工抽样比例 `review.sample_ratio: 0.15` 补偿，但不能据此宣称消除了相关误差。
 6. **现有 C01、refund_four 结果定性为 V2 前的 pilot**，不作论文正式数字。
 
+### Round 3 用户已决定（2026-11-26）
+
+A. 所有 QA（Stage 2 各档、Stage 4 消融、Stage 5）先逐步说明推理，再在明确 FINAL 块内给最终严格 JSON。仅解析最终块；块内围栏、额外键、漏 ID、重复键、布尔/浮点代替整数仍为 parse_error。`qa.max_output_tokens` 移入 construction，默认 4096；冻结的 execution 配置不变。
+
+B. Gate 2 的 can-do 使用逐实例准确率：oracle_rule ≥ verify.oracle_rule_min（0.9）、full_facts ≥ verify.full_history_min（2/3）、oracle−prior ≥0.5。single_role 使用每个角色×每个情境整批全对率，最大值≤1/3，不能先跨情境平均。parse_error 保留固定分母；负对照将其视为可能全对构造上界。不再是 PENDING。另报告机会校正率 `(accuracy−chance)/(1−chance)`；chance 是每订单在不同可达输出上均匀独立猜测的平均命中率，整批为各订单命中率乘积，不是均匀抽一个候选规则。
+
+C. clawback 新增 fee=[800,600,500]、over_threshold_fee=[0,200,100]。初始800；周6 QA 证据、后端提议200、PM批准门槛外费用；周9运维提议600、PM批准仅新单，之前老单800；后端500提议被否决。公开默认800/0。`created_week` 标示费率新老单，与 `frozen` 计费冻结状态独立。候选输出必须每实例≥`instances.min_answer_space`（4），每情境独立均匀猜测整批全对概率≤`instances.max_context_guess_prob`（0.05）。编译从满足答案空间的池选取证据并补订单；必需错误路径无 witness 则失败，不减小阈值或删除要求。
+
+D. `models.backbones` 分离 admission flash 和 comparison sol；Gate仅使用admission。sol使用OpenAI官方Responses API，key仅以环境变量名配置、model来自配置，先用官方models列表验证精确ID `gpt-5.6-sol`，不得替换模型。比较证据只写diagnostics，不能进入Gate证据。
+
+当前约束核对：原两值 on_stop 的 C2 ignore_world witness 必须 frozen=false；此时所有候选均输出0，无法满足 min4。增加第三候选 keep_all 的方案尚待用户确认；未确认前不改变候选语义、不越过 Stage 1。
+
 ### 1.11 下一步
 
 见第二部分 2.4 实施顺序。
