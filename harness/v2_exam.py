@@ -88,13 +88,13 @@ def qa_trial(project,case,context,memory,provider,tokenizer,guard):
         public_policy=inputs['domain']['public_policy']+'\n'+data['contexts'][context].get('public_text_added',''),
         snapshot=dict(world=data['contexts'][context]['world'],items=[r['order'] for r in rows]),
         question='逐笔给出应向用户收回的运费（分）',output_schema={'result':'string_int_map'})
-    prompt=json.dumps(item,ensure_ascii=False,sort_keys=True)
+    prompt=qa.prompt(item)
     cfg=project.execution['stage1']
     measured={}
     def tracked(text, *, max_output):
         result=provider(text,max_output=max_output); measured.update(result); return result
     try:
-        raw=guard.call(tracked,prompt,tokenizer=tokenizer,max_output=cfg['max_output_tokens'],prompt_overhead=cfg['prompt_overhead_tokens'],truncate=False)
+        raw=guard.call(tracked,prompt,tokenizer=tokenizer,max_output=project.config['qa'].get('max_output_tokens',4096),prompt_overhead=cfg['prompt_overhead_tokens'],truncate=False)
     except (BudgetExceeded,EnvError) as exc:
         exc.trial_evidence=dict(prompt=prompt,raw_answer=measured.get('text'),
                                 **{k:v for k,v in measured.items() if k != 'text'})

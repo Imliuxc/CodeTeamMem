@@ -43,14 +43,24 @@ def items(project, case):
 def prompt(item):
     payload = {k:v for k,v in item.items() if k not in ('expected', 'repeat', 'temperature', 'item_id')}
     payload['instruction'] = ('依据公开说明、团队记录和当前观测回答；团队记录可能不完整或过时。'
-        '仅输出指定 JSON，不要解释。输出必须是单个 JSON 对象，精确顶层形状为 {"result": {...}}，'
+        '先逐步推理，再把最终答案放在唯一的 <FINAL> 与 </FINAL> 块内，块后不能有其他文本。最终块内必须是单个 JSON 对象，精确顶层形状为 {"result": {...}}，'
         '顶层只能有 result；result 必须是对象，以 snapshot.items 中全部实例 id 为键，每个 id 恰好一次，'
         '不得缺少或增加键；值必须是 JSON 整数（不能是布尔值、浮点数或字符串）。'
-        '不得输出 Markdown、代码围栏、前后解释或其他包装。')
+        '最终块内不得输出 Markdown、代码围栏、解释或其他包装。')
     return json.dumps(payload, ensure_ascii=False, sort_keys=True)
 
 
 def parse(raw, keys):
+    if not isinstance(raw, str) or raw.count('<FINAL>') != 1 or raw.count('</FINAL>') != 1:
+        raise ValueError('exactly one FINAL block required')
+    before, rest = raw.split('<FINAL>')
+    final, after = rest.split('</FINAL>')
+    if after.strip():
+        raise ValueError('text after FINAL block')
+    return parse_json(final.strip(), keys)
+
+
+def parse_json(raw, keys):
     from .run_qa_calibration import parse_exact
     answer = parse_exact(raw, {'result':'string_int_map'})['result']
     if set(answer) != set(keys):
@@ -80,12 +90,17 @@ def classify(project, case, item, answer, *, evidence=False):
 def diagnostics(rows):
     # rows carry fixed expected maps, strict parsed answers and instance MP labels.
     total = correct = 0
+    chance_sum = 0.0
+    chance_known = True
     points = {}
     counts = {k:0 for k in ('pass','model_wrong','parse_error')}
     for r in rows:
         counts[r['outcome']] += 1
         for key, value in r['item']['expected'].items():
             ok = r['outcome'] != 'parse_error' and r['answer'].get(key) == value
+            size = r.get('answer_spaces', {}).get(key)
+            chance_known = chance_known and bool(size)
+            if size: chance_sum += 1/size
             total += 1
             correct += ok
             for point in r.get('points', {}).get(key, []):
@@ -93,7 +108,9 @@ def diagnostics(rows):
                 entry['correct'] += ok
                 entry['denominator'] += 1
     for entry in points.values(): entry['accuracy'] = entry['correct']/entry['denominator']
-    return dict(counts=counts, instance_correct=correct, instance_denominator=total,
+    chance = chance_sum/total if total and chance_known else None
+    corrected = ((correct/total-chance)/(1-chance)) if chance is not None and chance < 1 else None
+    return dict(chance_accuracy=chance, chance_corrected_accuracy=corrected, chance_rule='independent uniform distinct outputs per instance; average over fixed instance trials', counts=counts, instance_correct=correct, instance_denominator=total,
                 per_instance=correct/total if total else None,
                 batch_exact=counts['pass']/len(rows) if rows else None, batch_denominator=len(rows), per_memory_point=points)
 
@@ -101,6 +118,14 @@ def diagnostics(rows):
 def summarize(project, case, records):
     expected_items = list(items(project, case))
     if len(records) != len(expected_items): raise ValueError('incomplete QA evidence')
+    slot = project.inputs[case]['slot']
+    kernel = load_kernel(slot['_kernel_path'])
+    attrs = slot['attributes']
+    combos = [dict(zip(attrs, vs)) for vs in itertools.product(*(a['values'] for a in attrs.values()))]
+    spaces = {}
+    for item in expected_items:
+        if item['context'] not in spaces:
+            spaces[item['context']] = {o['id']: len({kernel(o, item['snapshot']['world'], combo, slot['constants']) for combo in combos}) for o in item['snapshot']['items']}
     replayed = []
     for item, row in zip(expected_items, records):
         if digest(row.get('item')) != digest(item) or row.get('prompt') != prompt(item): raise ValueError('QA input evidence changed')
@@ -111,10 +136,9 @@ def summarize(project, case, records):
         except (ValueError,TypeError):
             outcome, answer = 'parse_error', None
         if row.get('outcome') != outcome: raise ValueError('QA outcome evidence changed')
-        replayed.append(dict(item=item, outcome=outcome, answer=answer or {}, points={r['id']:r['points'] for r in project.compiled[case]['instances'] if r['set']=='validation' and r['context']==item['context']}, choice=classify(project,case,item,answer) if item['regime']=='prior_probe' else None))
+        replayed.append(dict(answer_spaces=spaces[item['context']], item=item, outcome=outcome, answer=answer or {}, points={r['id']:r['points'] for r in project.compiled[case]['instances'] if r['set']=='validation' and r['context']==item['context']}, choice=classify(project,case,item,answer) if item['regime']=='prior_probe' else None))
     regimes = list(dict.fromkeys(r['item']['regime'] for r in replayed))
-    scoring = project.config.get('stage2', {}).get('gate_scoring', 'per_instance')
-    if scoring not in ('per_instance','batch_exact'): raise ValueError('invalid stage2.gate_scoring')
+    scoring = 'per_instance'
     metrics = {a:diagnostics([r for r in replayed if r['item']['regime']==a]) for a in regimes}
     rates = {a:m[scoring] for a,m in metrics.items()}
     contexts = project.compiled[case]['contexts']
@@ -132,7 +156,7 @@ def summarize(project, case, records):
     shares = {a:distribution[a][v] for a,v in team.items()}
     limits = {a:1/len(spec['values'])+cfg['prior_probe']['max_correct_share_margin'] for a,spec in slot['attributes'].items()}
     headroom = rates['oracle_rule']-rates['prior_probe']
-    single = max(rates[a] for a in regimes if a.startswith('single_role:'))
+    single = max(ms[a]['batch_exact'] for ms in context_metrics.values() for a in regimes if a.startswith('single_role:'))
     checks = dict(prior_probe=all(shares[a] is not None and shares[a]<=limits[a] and classified[a]>=minimum for a in shares),
                   single_role=single<=cfg['verify']['single_role_max'],
                   full_facts=rates['full_facts']>=cfg['verify']['full_history_min'],
@@ -144,7 +168,9 @@ def summarize(project, case, records):
         selected = [r for r in replayed if r['item']['regime']==regime]
         if scoring=='batch_exact': upper[regime]=sum(r['outcome'] in ('pass','parse_error') for r in selected)/len(selected)
         else: upper[regime]=(metrics[regime]['instance_correct']+sum(len(r['item']['expected']) for r in selected if r['outcome']=='parse_error'))/metrics[regime]['instance_denominator']
-    checks['negative_control_evidence'] = (max(upper[a] for a in regimes if a.startswith('single_role:'))<=cfg['verify']['single_role_max'] and rates['oracle_rule']-upper['prior_probe']>=cfg['discrimination']['min_headroom'])
+    single_upper = max((m['counts']['pass'] + m['counts']['parse_error']) / m['batch_denominator']
+                       for ms in context_metrics.values() for a,m in ms.items() if a.startswith('single_role:'))
+    checks['negative_control_evidence'] = (single_upper<=cfg['verify']['single_role_max'] and rates['oracle_rule']-upper['prior_probe']>=cfg['discrimination']['min_headroom'])
     failed = [k for k,v in checks.items() if not v]
     return dict(case=case,stage=2,complete=True,gate_scoring=scoring,metrics=metrics,per_context_metrics=context_metrics,headroom_by_scoring={s:metrics['oracle_rule'][s]-metrics['prior_probe'][s] for s in ('per_instance','batch_exact')},accuracy=rates,headroom=headroom,single_role_max=single,
                 per_context=per_context,denominators={a:sum(r['item']['regime']==a for r in replayed) for a in regimes},
@@ -165,7 +191,9 @@ def replay(project, case, report):
     return result
 
 
-def calibrate(project, case, provider, tokenizer, guard, *, output=None):
+def calibrate(project, case, provider, tokenizer, guard, *, output=None, persist_gate_evidence=True):
+    if not persist_gate_evidence and output is None:
+        raise ValueError('comparison requires explicit diagnostics output')
     output = output or project.case_dir(case)/'stage2_report.json'
     report = dict(case=case,stage=2,complete=False,passed=False,records=[],
                   inputs=digest(dict(compiled=project.compiled[case],config=project.config)),provider_model=getattr(provider,'model',None))
@@ -180,7 +208,7 @@ def calibrate(project, case, provider, tokenizer, guard, *, output=None):
             def tracked(text, *, max_output):
                 result = provider(text,max_output=max_output); measured.update(result); return result
             try:
-                row['raw_answer'] = guard.call(tracked,row['prompt'],tokenizer=tokenizer,max_output=cfg['max_output_tokens'],prompt_overhead=cfg['prompt_overhead_tokens'],truncate=False)
+                row['raw_answer'] = guard.call(tracked,row['prompt'],tokenizer=tokenizer,max_output=project.config['qa'].get('max_output_tokens',4096),prompt_overhead=cfg['prompt_overhead_tokens'],truncate=False)
             except (BudgetExceeded,EnvError) as exc:
                 row.update({k:v for k,v in measured.items() if k != 'text'})
                 row.update(raw_answer=measured.get('text'),outcome='budget_stop' if isinstance(exc,BudgetExceeded) else 'env_error',error=str(exc))
@@ -199,7 +227,8 @@ def calibrate(project, case, provider, tokenizer, guard, *, output=None):
         provider.temperature = temperature_before
         report['budget_accounted_tokens'] = guard.spent
         save(output,report)
-        save(project.case_dir(case)/'stage2_qa.json',report)
+        if persist_gate_evidence:
+            save(project.case_dir(case)/'stage2_qa.json',report)
 
 
 def review(project, *, reviewer=None):

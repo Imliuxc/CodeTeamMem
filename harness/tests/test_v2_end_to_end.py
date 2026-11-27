@@ -93,7 +93,7 @@ def test_project_stage_one_to_five_offline(tmp_path):
                     else:
                         expected = {r['id']: r['expected'] for r in data['instances'] if r['set'] == 'qa'}
                         answer = {o['id']: expected[o['id']] for o in envelope['snapshot']['items']}
-                    return dict(text=json.dumps({'result': answer}), usage_tokens=1)
+                    return dict(text='reason<FINAL>'+json.dumps({'result': answer})+'</FINAL>', usage_tokens=1)
                 header = json.loads(envelope['input'][0]['content'])
                 source = data['impls']['reference' if header['team_record'] else 'public_default']
                 answer = (dict(tool='finish', arguments={}) if len(envelope['input']) > 1 else

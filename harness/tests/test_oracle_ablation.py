@@ -18,16 +18,16 @@ def response(text):
 def test_prompt_builder_and_final_strictness():
     item=next(d.v2_qa.items(project(),'case'))
     base=d.configurations()[0]
-    assert d.make_prompt(item,base)==d.v2_qa.prompt(item)
+    assert '<FINAL>' not in json.loads(d.make_prompt(item,base))['instruction']
     assert 'expected' not in json.loads(d.make_prompt(item,base))
     raw='reason\n<FINAL>{"result":{"0":0,"1":1}}</FINAL>'
     text,excerpt=d.final_text(raw,True)
     assert excerpt=='reason'
-    assert d.v2_qa.parse(text,['0','1'])=={'0':0,'1':1}
+    assert d.v2_qa.parse_json(text,['0','1'])=={'0':0,'1':1}
     for invalid in [raw+' trailing',raw+raw,'{"result":{}}']:
         with pytest.raises(ValueError): d.final_text(invalid,True)
     for invalid in ['{"result":{"0":0,"0":0,"1":1}}','{"result":{"0":false,"1":1}}','{"result":{"0":0,"1":1.0}}','{"result":{"0":0}}','{"result":{"0":0,"1":1},"extra":1}','{"result":{"0":0,"1":1,"2":2}}','```json\n{"result":{"0":0,"1":1}}\n```']:
-        with pytest.raises(ValueError): d.v2_qa.parse(invalid,['0','1'])
+        with pytest.raises(ValueError): d.v2_qa.parse_json(invalid,['0','1'])
 
 
 def test_mock_single_regroup_and_parse_failure(tmp_path):

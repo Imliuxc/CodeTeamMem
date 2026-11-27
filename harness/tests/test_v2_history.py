@@ -82,7 +82,7 @@ def test_fixed_validation_ablation_replay(tmp_path):
     for item in items:
         negative=item['name']=='no_memory' or item['name'].startswith(('single_role:','drop_events:'))
         answer={k:v+1 for k,v in item['expected'].items()} if negative else item['expected']
-        records.append(dict(item=item,raw_answer=json.dumps({'result':answer}),outcome='model_wrong' if negative else 'pass'))
+        records.append(dict(item=item,raw_answer='reason<FINAL>'+json.dumps({'result':answer})+'</FINAL>',outcome='model_wrong' if negative else 'pass'))
     report=history.summarize(p,'clawback_01',public,sources,records)
     assert report['passed']
     assert all(r['denominator']>0 for r in report['ablations'])

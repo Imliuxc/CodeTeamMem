@@ -18,7 +18,7 @@ class Provider:
     def __call__(self,text,*,max_output):
         self.calls.append(text);i=self.items[text]
         values={k:v if i['regime'] in ('oracle_rule','full_facts') else v+123 for k,v in i['expected'].items()}
-        return dict(text='broken' if self.malformed else json.dumps({'result':values}),usage_tokens=self.usage)
+        return dict(text='broken' if self.malformed else 'reason<FINAL>'+json.dumps({'result':values})+'</FINAL>',usage_tokens=self.usage)
 
 
 def report(project,provider=None,guard=None):
@@ -74,7 +74,7 @@ def test_provider_overrun_preserves_accounting(project):
     assert not saved['complete'] and saved['records'][0]['outcome']=='budget_stop'
     assert saved['budget_accounted_tokens']==guard.spent==2000000
     assert saved['records'][0]['usage_tokens']==2000000
-    assert json.loads(saved['records'][0]['raw_answer'])['result']
+    assert v2_qa.parse(saved['records'][0]['raw_answer'],saved['records'][0]['item']['expected'])
 
 
 def test_environment_abort_preserves_raw_partial_evidence(project):

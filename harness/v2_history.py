@@ -13,7 +13,7 @@ from .common import read
 from .compiler import load_kernel
 from .project import digest, save, tree
 from .stream_vocabulary import identifiers
-from .v2_qa import parse
+from .v2_qa import parse, prompt as qa_prompt
 
 
 def _calls(project, provider, tokenizer, guard, name):
@@ -197,7 +197,7 @@ def verify_case(project,case,public,sources,verifier,tokenizer,guard):
     try:
         for item in verification_items(project,case,public,sources):
             try:
-                raw=calls.call(item['payload'],phase='verification')
+                raw=calls.call(json.loads(qa_prompt(item['payload'])),phase='verification',max_output=project.config['qa'].get('max_output_tokens',4096))
             except (BudgetExceeded,EnvError) as exc:
                 measured=calls.records[-1]
                 report['records'].append(dict(item=item,raw_answer=measured.get('text'),

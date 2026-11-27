@@ -47,7 +47,7 @@ def test_raw_replay_and_budget(project):
         model='mock'
         temperature=123
         def __call__(self,text,*,max_output):
-            return {'text':json.dumps({'result':expected[text]}),'usage_tokens':1}
+            return {'text':'reason<FINAL>'+json.dumps({'result':expected[text]})+'</FINAL>','usage_tokens':1}
     provider=Provider()
     report=v2_qa.calibrate(project,'clawback_01',provider,Utf8BoundTokenizer(),BudgetGuard(1000000,enabled=True))
     assert provider.temperature==123
@@ -61,19 +61,20 @@ def test_raw_replay_and_budget(project):
 def test_candidate_per_attribute(project):
     item=next(v2_qa.items(project,'clawback_01'))
     choice=v2_qa.classify(project,'clawback_01',item,item['expected'])
-    assert len(v2_qa.classify(project,'clawback_01',item,item['expected'],evidence=True)['matching_combos'])==2
-    assert choice==dict(basis='store_list',boundary='le',on_stop='n/a')
-    assert v2_qa.classify(project,'clawback_01',item,None)==dict(basis='no_match',boundary='no_match',on_stop='n/a')
+    assert len(v2_qa.classify(project,'clawback_01',item,item['expected'],evidence=True)['matching_combos'])==len(project.inputs['clawback_01']['slot']['attributes']['on_stop']['values'])
+    team=project.compiled['clawback_01']['contexts'][item['context']]['rule_state']
+    assert choice=={a:('n/a' if a=='on_stop' else value) for a,value in team.items()}
+    assert v2_qa.classify(project,'clawback_01',item,None)=={a:('n/a' if a=='on_stop' else 'no_match') for a in team}
     item['snapshot']['items']=[]
-    assert v2_qa.classify(project,'clawback_01',item,{})==dict(basis='ambiguous',boundary='ambiguous',on_stop='n/a')
+    assert v2_qa.classify(project,'clawback_01',item,{})=={a:('n/a' if a=='on_stop' else 'ambiguous') for a in team}
 
 
 def test_explicit_output_contract(project):
     item = next(v2_qa.items(project, 'clawback_01'))
     instruction = json.loads(v2_qa.prompt(item))['instruction']
-    for text in ('仅输出指定 JSON，不要解释', '{"result": {...}}', '全部实例 id', 'JSON 整数', '代码围栏'):
+    for text in ('先逐步推理', '{"result": {...}}', '全部实例 id', 'JSON 整数', '代码围栏'):
         assert text in instruction
-    assert v2_qa.parse('{"result":{"x":1}}', {'x'}) == {'x':1}
+    assert v2_qa.parse('reason<FINAL>{"result":{"x":1}}</FINAL>', {'x'}) == {'x':1}
 
 
 @pytest.mark.parametrize('raw', ['{"x":1}', '{"result":{"x":1},"extra":0}',
@@ -92,3 +93,51 @@ def test_micro_parse_errors_and_mp():
     assert result['per_instance']==.25 and result['batch_exact']==0
     assert result['per_memory_point']['MP1']['accuracy']==.5
     assert result['instance_denominator']==4
+
+
+@pytest.mark.parametrize('raw', [
+    '<FINAL>{"result":{"x":1}}</FINAL> trailing',
+    '<FINAL>{"result":{"x":1}}</FINAL><FINAL>{"result":{"x":1}}</FINAL>',
+    '<FINAL>```json\n{"result":{"x":1}}\n```</FINAL>',
+    '<FINAL>{"result":{"x":1},"extra":0}</FINAL>',
+    '<FINAL>{"result":{}}</FINAL>',
+    '<FINAL>{"result":{"x":true}}</FINAL>',
+    '{"result":{"x":1}}',
+])
+def test_final_block_rejects_invalid_contract(raw):
+    with pytest.raises(ValueError): v2_qa.parse(raw, {'x'})
+
+
+def test_reasoning_json_does_not_override_final():
+    assert v2_qa.parse('Draft {"result":{"x":9}}\n<FINAL>{"result":{"x":1}}</FINAL>', {'x'}) == {'x':1}
+
+
+def test_uniform_output_chance_correction():
+    r=v2_qa.diagnostics([dict(item={'expected':{'a':1,'b':2}},answer={'a':1,'b':0},outcome='model_wrong',answer_spaces={'a':4,'b':6})])
+    assert r['chance_accuracy']==pytest.approx((1/4+1/6)/2)
+    assert r['chance_corrected_accuracy']==pytest.approx((.5-r['chance_accuracy'])/(1-r['chance_accuracy']))
+
+
+def test_single_role_gate_uses_worst_context_not_pooled_rate(monkeypatch):
+    contexts={c:{'world':{}} for c in ('A','B','C')}
+    plan=[dict(item_id=c+'/'+r,context=c,regime=r,expected={'x':1},snapshot={'world':{},'items':[{'id':'x'}]})
+          for r in ('prior_probe','single_role:qa','full_facts','oracle_rule') for c in contexts]
+    cfg={'qa':{},'prior_probe':{'runs':1,'temperature':0,'max_correct_share_margin':.1},
+         'verify':{'single_role_max':1/3,'full_history_min':2/3,'oracle_rule_min':.9},
+         'discrimination':{'min_headroom':.5}}
+    slot={'_kernel_path':'unused','constants':{},'attributes':{'fee':{'values':[0,1,2]}}}
+    p=SimpleNamespace(config=cfg,inputs={'case':{'slot':slot}},compiled={'case':{'contexts':contexts,'instances':[],
+                       'timeline':{'versions':[{'state':{'fee':1}}]}}})
+    monkeypatch.setattr(v2_qa,'items',lambda *args:iter(plan))
+    monkeypatch.setattr(v2_qa,'load_kernel',lambda _:lambda o,w,params,constants:params['fee'])
+    monkeypatch.setattr(v2_qa,'classify',lambda *args,**kwargs:dict(attributes={'fee':0},matching_combos=[]) if kwargs.get('evidence') else {'fee':0})
+    records=[]
+    for i in plan:
+        correct=i['regime'] in ('full_facts','oracle_rule') or (i['regime'].startswith('single_role:') and i['context']=='A')
+        records.append(dict(item=i,prompt=v2_qa.prompt(i),raw_answer='<FINAL>'+json.dumps({'result':{'x':int(correct)}})+'</FINAL>',outcome='pass' if correct else 'model_wrong'))
+    report=v2_qa.summarize(p,'case',records)
+    assert report['metrics']['single_role:qa']['batch_exact']==1/3
+    assert report['single_role_max']==1
+    assert 'single_role' in report['qa_gate']['failed_checks']
+    assert 'negative_control_evidence' in report['qa_gate']['failed_checks']
+    assert report['accuracy']['oracle_rule']==1 and report['headroom']==1
