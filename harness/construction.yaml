@@ -160,4 +160,5 @@ budgets:
   stage5: 30000000
   per_case: {}
 stage2:
+  single_role_repeats: 6
   gate_scoring: per_instance

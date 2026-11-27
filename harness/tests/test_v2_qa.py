@@ -55,7 +55,7 @@ def test_raw_replay_and_budget(project):
     assert report['single_role_max']==1
     assert v2_qa.replay(project,'clawback_01',report)['accuracy']==report['accuracy']
     persisted = json.loads(json.dumps(report))
-    assert set(persisted['prior_probe']['counts']['fee']) == {'800', '600', '500', 'n/a', 'ambiguous', 'no_match'}
+    assert set(persisted['prior_probe']['counts']['fee']) == {'800', '600', '500', 'n/a', 'masked', 'ambiguous', 'no_match'}
     assert v2_qa.replay(project,'clawback_01',persisted)['prior_probe'] == report['prior_probe']
     report['records'][0]['raw_answer']='{}'
     with pytest.raises(ValueError,match='outcome'):v2_qa.replay(project,'clawback_01',report)
@@ -144,3 +144,34 @@ def test_single_role_gate_uses_worst_context_not_pooled_rate(monkeypatch):
     assert 'single_role' in report['qa_gate']['failed_checks']
     assert 'negative_control_evidence' in report['qa_gate']['failed_checks']
     assert report['accuracy']['oracle_rule']==1 and report['headroom']==1
+
+
+def test_masked_conditioned_on_answer(project):
+    item=next(i for i in v2_qa.items(project,'clawback_01') if i['context']=='C2')
+    zero={k:0 for k in item['expected']}
+    choice=v2_qa.classify(project,'clawback_01',item,zero)
+    assert choice=={a:('all_zero' if a=='on_stop' else 'masked') for a in choice}
+    assert set(v2_qa.classify(project,'clawback_01',item,None).values())=={'no_match'}
+    counts={}
+    for i in v2_qa.items(project,'clawback_01'):
+        key=(i['regime'],i['context']);counts[key]=counts.get(key,0)+1
+    assert all(n==(6 if r.startswith('single_role:') else 2 if r=='prior_probe' else 1) for (r,c),n in counts.items())
+    project.config['stage2']['single_role_repeats']=4
+    assert sum(i['regime']=='single_role:dev_backend' and i['context']=='A' for i in v2_qa.items(project,'clawback_01'))==4
+
+
+def test_unmasked_ambiguity(project):
+    # An observed zero above threshold fits several bases, yet changing basis
+    # under at least one compatible assignment changes this order's output.
+    item=next(i for i in v2_qa.items(project,'clawback_01') if i['context']=='A')
+    item['snapshot']['items']=[dict(id='x',paid_cents=11000,store_list_cents=12000,settled_cents=9000,created_week=9,frozen=False)]
+    assert v2_qa.classify(project,'clawback_01',item,{'x':0})['basis']=='ambiguous'
+
+
+def test_parse_reason_persisted(project):
+    class Provider:
+        model='mock'
+        def __call__(self,text,*,max_output):return dict(text='{}',usage_tokens=1)
+    report=v2_qa.calibrate(project,'clawback_01',Provider(),Utf8BoundTokenizer(),BudgetGuard(1000000,enabled=True))
+    assert all(r['parse_error_reason']=='exactly one FINAL block required: open=0, close=0' for r in report['records'])
+    assert report['negative_control']['single_role_worst_case']==1

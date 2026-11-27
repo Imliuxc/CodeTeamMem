@@ -351,3 +351,10 @@ D. `models.backbones` 分离 admission flash 和 comparison sol；Gate仅使用a
 
 
 2026-11-27 Round 3 决策：clawback 的 on_stop 增加 keep_all 候选，承运商停收后平台仍承担运费，因此所有订单仍按原规则追回。团队最终值 frozen_keep、公开默认 all_zero 不变；全部162组候选在固定世界状态下枚举，history/validation/qa/hidden 每实例不同输出数至少4、情境独立均匀猜中概率不超过0.05，不能排除低答案空间实例。
+
+
+## Round 4（2026-11-27 项目负责人已决定）
+先验逐答案增加 masked：枚举所有与模型完整答案相容的候选组合，对每个组合固定其余属性，遍历被测属性全部值；若当前批次每个输出均不变，该属性 masked。例停收且答案隐含 on_stop=all_zero，basis/boundary/fee/over_threshold_fee 全被遮蔽。先判世界不适用 n/a；无匹配（含解析失败）仍 no_match，不得据缺失答案推断 masked。剩余多值不可区分为 ambiguous。分类分母为 classified+ambiguous+no_match，排除并报告 n/a、masked；零分母不能通过。分类率≥0.7、团队值份额上限不变。报告全部属性×情境各类别计数，候选匹配是输出诊断，不等于模型心理归因。
+Stage 2 single_role_repeats 默认6，其他QA仍qa.repeats=3，prior仍prior_probe.runs。single_role负对照按每角色×情境实际计划次数计算(pass+parse_error)/repeats，全部格式错实例仍计失败；同时报告prior上界及headroom下界。
+最终格式仅接受唯一 <FINAL>{"result":{"示例ID":0}}</FINAL>，实际键恰好为全部实例ID、值严格整数；推理不得复述标签，禁止代码围栏，闭标签后立即停止。保留先逐步推理，不接受裸JSON或其他分隔符。新parse_error记录保存parse_error_reason；历史记录不回写。Round3的13例已逐条重放：4例多标签、1例裸JSON缺标签、2例围栏导致闭标签后有文本、6例incomplete且4096输出token无标签。不能以最终尾部合法推断整条合法，也不能把全部错误归因分隔符不匹配。
+QA门禁通过后才调用原有Codex五项设计审查；本轮仅准入模型QA，不执行comparison或Stage3–5。

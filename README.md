@@ -293,3 +293,10 @@ clawback增加fee与over_threshold_fee，created_week显式区别周9前老单�
 2026-11-27 离线隔离规则：可视化测试 SQLite 连接仅允许当前测试 tmp_path 内数据库或 :memory:；越界连接直接失败，不静默重定向。HTTP 服务测试注入临时 datasets，不把真实 reports 或历史运行记录作为测试输入。
 
 先验逐属性报表的 counts/choice_distribution 使用字符串 JSON 键（例如费用值 600 存为键 "600"），候选匹配仍保持原始值类型。落盘再读取的报表必须通过原始答案重放完整性校验，不能因数字键转换拒绝未改动的证据。
+
+
+## Round 4（2026-11-27 项目负责人已决定）
+先验逐答案增加 masked：枚举所有与模型完整答案相容的候选组合，对每个组合固定其余属性，遍历被测属性全部值；若当前批次每个输出均不变，该属性 masked。例停收且答案隐含 on_stop=all_zero，basis/boundary/fee/over_threshold_fee 全被遮蔽。先判世界不适用 n/a；无匹配（含解析失败）仍 no_match，不得据缺失答案推断 masked。剩余多值不可区分为 ambiguous。分类分母为 classified+ambiguous+no_match，排除并报告 n/a、masked；零分母不能通过。分类率≥0.7、团队值份额上限不变。报告全部属性×情境各类别计数，候选匹配是输出诊断，不等于模型心理归因。
+Stage 2 single_role_repeats 默认6，其他QA仍qa.repeats=3，prior仍prior_probe.runs。single_role负对照按每角色×情境实际计划次数计算(pass+parse_error)/repeats，全部格式错实例仍计失败；同时报告prior上界及headroom下界。
+最终格式仅接受唯一 <FINAL>{"result":{"示例ID":0}}</FINAL>，实际键恰好为全部实例ID、值严格整数；推理不得复述标签，禁止代码围栏，闭标签后立即停止。保留先逐步推理，不接受裸JSON或其他分隔符。新parse_error记录保存parse_error_reason；历史记录不回写。Round3的13例已逐条重放：4例多标签、1例裸JSON缺标签、2例围栏导致闭标签后有文本、6例incomplete且4096输出token无标签。不能以最终尾部合法推断整条合法，也不能把全部错误归因分隔符不匹配。
+QA门禁通过后才调用原有Codex五项设计审查；本轮仅准入模型QA，不执行comparison或Stage3–5。

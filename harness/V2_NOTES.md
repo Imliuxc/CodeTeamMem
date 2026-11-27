@@ -88,3 +88,10 @@ Stage 2 同时报告 batch_exact、逐实例 micro、逐 MP micro 与固定分�
 答案空间枚举固定context.world下所有原始候选参数组合（不先按公开前提缩减候选），去重输出；所有批次每实例k≥4，概率为独立逐单均匀猜输出的乘积，不是共享规则猜测。chance-corrected=(accuracy−mean(1/k))/(1−mean(1/k))；同批订单和重复不视为独立统计样本。min_answer_space/max_context_guess_prob提前校验，池无区分witness明确失败。
 
 fee作用范围用created_week，周9前800、新单选择fee；over_threshold_fee用于未命中门槛分支。on_stop第三候选keep_all已获项目负责人批准：承运商停收后平台仍承担运费，所有订单按原规则追回；team仍为frozen_keep，public仍为all_zero。162组候选枚举不得排除任何实例。所有Stage2真实运行必须等待Stage1与离线套件通过。官方OpenAI模型ID需通过models列表精确核对，comparison仅写diagnostics不污染Gate。
+
+
+## Round 4（2026-11-27 项目负责人已决定）
+先验逐答案增加 masked：枚举所有与模型完整答案相容的候选组合，对每个组合固定其余属性，遍历被测属性全部值；若当前批次每个输出均不变，该属性 masked。例停收且答案隐含 on_stop=all_zero，basis/boundary/fee/over_threshold_fee 全被遮蔽。先判世界不适用 n/a；无匹配（含解析失败）仍 no_match，不得据缺失答案推断 masked。剩余多值不可区分为 ambiguous。分类分母为 classified+ambiguous+no_match，排除并报告 n/a、masked；零分母不能通过。分类率≥0.7、团队值份额上限不变。报告全部属性×情境各类别计数，候选匹配是输出诊断，不等于模型心理归因。
+Stage 2 single_role_repeats 默认6，其他QA仍qa.repeats=3，prior仍prior_probe.runs。single_role负对照按每角色×情境实际计划次数计算(pass+parse_error)/repeats，全部格式错实例仍计失败；同时报告prior上界及headroom下界。
+最终格式仅接受唯一 <FINAL>{"result":{"示例ID":0}}</FINAL>，实际键恰好为全部实例ID、值严格整数；推理不得复述标签，禁止代码围栏，闭标签后立即停止。保留先逐步推理，不接受裸JSON或其他分隔符。新parse_error记录保存parse_error_reason；历史记录不回写。Round3的13例已逐条重放：4例多标签、1例裸JSON缺标签、2例围栏导致闭标签后有文本、6例incomplete且4096输出token无标签。不能以最终尾部合法推断整条合法，也不能把全部错误归因分隔符不匹配。
+QA门禁通过后才调用原有Codex五项设计审查；本轮仅准入模型QA，不执行comparison或Stage3–5。

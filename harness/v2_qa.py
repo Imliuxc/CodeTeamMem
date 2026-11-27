@@ -19,7 +19,9 @@ def items(project, case):
     regimes = ['prior_probe', *('single_role:' + role for role in roles), 'full_facts', 'oracle_rule']
     for regime in regimes:
         probe = regime == 'prior_probe'
-        runs = cfg['prior_probe']['runs'] if probe else cfg['qa']['repeats']
+        runs = (cfg['prior_probe']['runs'] if probe else
+                cfg.get('stage2', {}).get('single_role_repeats', 6)
+                if regime.startswith('single_role:') else cfg['qa']['repeats'])
         if type(runs) is not int or runs < 1:
             raise ValueError('positive QA run count required')
         temperature = cfg['prior_probe']['temperature'] if probe else cfg['qa']['temperature']
@@ -43,7 +45,8 @@ def items(project, case):
 def prompt(item):
     payload = {k:v for k,v in item.items() if k not in ('expected', 'repeat', 'temperature', 'item_id')}
     payload['instruction'] = ('依据公开说明、团队记录和当前观测回答；团队记录可能不完整或过时。'
-        '先逐步推理，再把最终答案放在唯一的 <FINAL> 与 </FINAL> 块内，块后不能有其他文本。最终块内必须是单个 JSON 对象，精确顶层形状为 {"result": {...}}，'
+        '先逐步推理；推理部分不得出现最终标签，不得复述输出格式。然后仅输出一次最终块，唯一格式为 <FINAL>{"result":{"示例ID":0}}</FINAL>（字面示例，实际必须替换为本题全部实例 id）。'
+        '两个标签各出现一次，标签和内容均不得放入代码围栏；结束标签后立即结束回答。最终块内必须是单个 JSON 对象，精确顶层形状为 {"result": {...}}，'
         '顶层只能有 result；result 必须是对象，以 snapshot.items 中全部实例 id 为键，每个 id 恰好一次，'
         '不得缺少或增加键；值必须是 JSON 整数（不能是布尔值、浮点数或字符串）。'
         '最终块内不得输出 Markdown、代码围栏、解释或其他包装。')
@@ -52,9 +55,11 @@ def prompt(item):
 
 def parse(raw, keys):
     if not isinstance(raw, str) or raw.count('<FINAL>') != 1 or raw.count('</FINAL>') != 1:
-        raise ValueError('exactly one FINAL block required')
+        raise ValueError('exactly one FINAL block required' + (f': open={raw.count(chr(60)+"FINAL>")}, close={raw.count(chr(60)+"/FINAL>")}' if isinstance(raw, str) else ': non-string'))
     before, rest = raw.split('<FINAL>')
     final, after = rest.split('</FINAL>')
+    if '```' in raw:
+        raise ValueError('code fences forbidden')
     if after.strip():
         raise ValueError('text after FINAL block')
     return parse_json(final.strip(), keys)
@@ -73,9 +78,11 @@ def classify(project, case, item, answer, *, evidence=False):
     kernel = load_kernel(slot['_kernel_path'])
     attrs = slot['attributes']
     matches = []
+    outputs = {}
     for values in itertools.product(*(v['values'] for v in attrs.values())):
         params = dict(zip(attrs,values))
         expected = {o['id']:kernel(o,item['snapshot']['world'],params,slot['constants']) for o in item['snapshot']['items']}
+        outputs[tuple(values)] = expected
         if expected == answer: matches.append(params)
     from .compiler.instances import identifiability_requirements
     requirements=list(identifiability_requirements(slot, project.config, project.compiled[case]['contexts'][item['context']], kernel))
@@ -83,7 +90,12 @@ def classify(project, case, item, answer, *, evidence=False):
     for attr, spec in attrs.items():
         active = any(r['attribute']==attr and r['active'] for r in requirements)
         values = {m[attr] for m in matches}
-        result[attr] = 'n/a' if not active else ('no_match' if not matches else next(iter(values)) if len(values)==1 else 'ambiguous')
+        # Universal over every compatible assignment of the other attributes.
+        # No match (including malformed evidence) cannot imply a mask.
+        masked = bool(matches and item['snapshot']['items']) and all(
+            outputs[tuple(v if a == attr else m[a] for a in attrs)] == answer
+            for m in matches for v in spec['values'])
+        result[attr] = 'n/a' if not active else ('no_match' if not matches else 'masked' if masked else next(iter(values)) if len(values)==1 else 'ambiguous')
     return dict(attributes=result, matching_combos=matches) if evidence else result
 
 
@@ -149,9 +161,12 @@ def summarize(project, case, records):
     cfg, slot = project.config, project.inputs[case]['slot']
     probe = [r for r in replayed if r['item']['regime']=='prior_probe']
     # JSON object keys are strings; keep persisted reports replay-stable for numeric attributes.
-    counts = {a:{str(v):sum(r['choice'][a]==v for r in probe) for v in [*spec['values'],'n/a','ambiguous','no_match']} for a,spec in slot['attributes'].items()}
-    denominators = {a:len(probe)-counts[a]['n/a'] for a in counts}
-    distribution = {a:{v:n/denominators[a] if denominators[a] else None for v,n in cs.items() if v!='n/a'} for a,cs in counts.items()}
+    counts = {a:{str(v):sum(r['choice'][a]==v for r in probe) for v in [*spec['values'],'n/a','masked','ambiguous','no_match']} for a,spec in slot['attributes'].items()}
+    context_counts = {c:{a:{str(v):sum(r['item']['context']==c and r['choice'][a]==v for r in probe)
+                          for v in [*spec['values'],'n/a','masked','ambiguous','no_match']}
+                         for a,spec in attrs.items()} for c in contexts}
+    denominators = {a:len(probe)-counts[a]['n/a']-counts[a]['masked'] for a in counts}
+    distribution = {a:{v:n/denominators[a] if denominators[a] else None for v,n in cs.items() if v not in ('n/a','masked')} for a,cs in counts.items()}
     classified = {a:sum(counts[a][str(v)] for v in spec['values'])/denominators[a] if denominators[a] else 0.0 for a,spec in slot['attributes'].items()}
     minimum = cfg['prior_probe'].get('min_classified_fraction', 0.7)
     if not 0 <= minimum <= 1: raise ValueError('invalid min_classified_fraction')
@@ -178,8 +193,9 @@ def summarize(project, case, records):
     return dict(case=case,stage=2,complete=True,gate_scoring=scoring,metrics=metrics,per_context_metrics=context_metrics,headroom_by_scoring={s:metrics['oracle_rule'][s]-metrics['prior_probe'][s] for s in ('per_instance','batch_exact')},accuracy=rates,headroom=headroom,single_role_max=single,
                 per_context=per_context,denominators={a:sum(r['item']['regime']==a for r in replayed) for a in regimes},
                 prior_probe=dict(runs=cfg['prior_probe']['runs'],temperature=cfg['prior_probe']['temperature'],
-                                 answers=[dict(item_id=r['item']['item_id'],**classify(project,case,r['item'],r['answer'] if r['outcome']!='parse_error' else None,evidence=True)) for r in probe],choice_distribution=distribution,counts=counts,denominators=denominators,denominator_rule='classified + ambiguous + no_match; n/a excluded',classified_fraction=classified,min_classified_fraction=minimum,team_value_share=shares,limit=limits,passed=checks['prior_probe']),
+                                 answers=[dict(item_id=r['item']['item_id'],**classify(project,case,r['item'],r['answer'] if r['outcome']!='parse_error' else None,evidence=True)) for r in probe],choice_distribution=distribution,counts=counts,per_context_counts=context_counts,denominators=denominators,denominator_rule='classified + ambiguous + no_match; n/a and masked excluded',classified_fraction=classified,min_classified_fraction=minimum,team_value_share=shares,limit=limits,passed=checks['prior_probe']),
                 codex_design_review='pending',qa_gate=dict(passed=not failed,failed_checks=failed),
+                negative_control=dict(single_role_worst_case=single_upper, prior_per_instance_upper=upper['prior_probe'], headroom_lower=rates['oracle_rule']-upper['prior_probe']),
                 gate=dict(passed=False,failed_checks=failed+['codex_design_review']),passed=False)
 
 
@@ -189,7 +205,7 @@ def replay(project, case, report):
     if report.get('inputs') != digest(dict(compiled=project.compiled[case], config=project.config)):
         raise ValueError('V2 QA inputs changed')
     result = summarize(project,case,report['records'])
-    for key in ('metrics','per_context_metrics','gate_scoring','headroom_by_scoring','accuracy','headroom','single_role_max','per_context','denominators','prior_probe','qa_gate'):
+    for key in ('metrics','per_context_metrics','gate_scoring','headroom_by_scoring','accuracy','headroom','single_role_max','negative_control','per_context','denominators','prior_probe','qa_gate'):
         if report.get(key)!=result[key]: raise ValueError('V2 QA summary changed: '+key)
     return result
 
@@ -222,7 +238,9 @@ def calibrate(project, case, provider, tokenizer, guard, *, output=None, persist
             try:
                 answer = parse(row['raw_answer'],item['expected'])
                 row['outcome'] = 'pass' if answer==item['expected'] else 'model_wrong'
-            except (ValueError,TypeError): row['outcome']='parse_error'
+            except (ValueError,TypeError) as exc:
+                row['outcome']='parse_error'
+                row['parse_error_reason']=str(exc)
             report['records'].append(row)
             save(output,report)
         report.update(summarize(project,case,report['records']))
