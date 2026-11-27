@@ -116,12 +116,13 @@ jargon:
 entity: order
 entity_fields:
   id: 订单编号
-  paid_cents: 用户实付金额（分）
-  store_list_cents: 自营商品原标价（分）
-  settled_cents: 与商家的结算价（分）
-  frozen: 是否为结账时已冻结计费条件的老单
+  paid_cents: 用户实际支付金额（分）
+  store_list_cents: 店铺商品标示售价（分）
+  settled_cents: 平台与商家的清算金额（分）
+  frozen: 订单是否处于冻结计费状态
+  created_week: 订单创建时的项目周次
 world_vars:
-  subsidy_active: 平台补贴活动是否进行中
+  subsidy_active: 平台出资优惠活动是否进行中
   carrier_bills: 承运商是否仍向平台收运费
 public_policy: >
   通用运费追回规则：按实付金额判断，低于 10000 分追回 800 分，其余为 0。
@@ -136,6 +137,8 @@ public_policy: >
 | `entity` / `entity_fields` | 出题用的实体（这里是订单）及每个字段的含义 | 实例生成、QA 题面的字段说明、代码底座的数据结构 |
 | `world_vars` | 外部世界服务能返回的客观状态 | 情境（A/B/C）靠改这些变量来构造；代码通过 `world` 参数读取 |
 | `public_policy` | 公开文档，考生在所有档位都能看到 | 等于"没有团队记忆时会怎么做"；前提失效时的回退规则也写在这里 |
+
+`entity_fields` 和 `world_vars` 只解释字段“是什么”，不解释规则“怎么用”。编译器以全部字段和世界变量为固定分母，扫描 slot 候选值与完整候选措辞、issue `forbidden_words` 及 `construction.neutrality.field_description_forbidden_terms`；任一命中即静态检查失败。这是子串机械检查，不证明未命中的文本已语义中立；例如旧 `frozen` 说明中的“承运商停收时…保留计费”会命中默认禁词并被拒绝。
 
 `repo_base/` 是代码底座，要求见 DESIGN_V2 第四部分：规模适中，包含"已经决定的情况"的实现，没有解释性注释，命名中立，前提变量通过 `world` 参数传入。
 
@@ -913,6 +916,7 @@ Memory 系统摄入的公开历史，每行一条：
 |---|---|---|
 | `alternatives.min_count` | 3.7 候选组合数下限 | 3 |
 | `alternatives.max_per_attribute` | 3.7 每属性取值上限 | 3 |
+| `neutrality.field_description_forbidden_terms` | 2.1 字段/世界变量说明的额外规则禁词 | `[停收, 保留计费, 费率调整, 老单, 新单, 门槛, 追回]` |
 | `instances.min_discriminating_per_wrong` | 3.4 每种错误答法至少被几笔订单抓住 | 2 |
 | `prior_probe.runs` / `.temperature` / `.max_correct_share_margin` | 4.3 先验探针 | 30 / 0.7 / 0.10 |
 | `verify.single_role_max` | 4.4、6.3 单角色上限 | 1/3 |

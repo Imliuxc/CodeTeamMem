@@ -79,6 +79,34 @@ def test_premise_public_fallback_covers_every_governed_attribute(inputs):
     assert 'premise_fallback_overrides_team_convention' in failed(report)
 
 
+@pytest.mark.parametrize('field,description,expected_terms', [
+    ('frozen', '订单是否已冻结计费条件（承运商停收时决定是否保留计费），与创建周独立', {'停收', '保留计费'}),
+    ('created_week', '订单创建周；周9以前为费率调整前老单，周9及以后为新单', {'费率调整', '老单', '新单'}),
+])
+def test_field_descriptions_reject_rule_semantics(inputs, field, description, expected_terms):
+    inputs['domain']['entity_fields'][field] = description
+    report = compile_design(**inputs)['static_check']
+    check = next(c for c in report['checks'] if c['name'] == 'field_descriptions_neutral')
+    assert not check['passed']
+    violations = check['detail']['fields'][f'entity_fields.{field}']['violations']
+    assert expected_terms <= {row['term'] for row in violations}
+    assert all('construction.neutrality.field_description_forbidden_terms' in row['sources']
+               for row in violations if row['term'] in expected_terms)
+
+
+def test_field_description_scan_combines_all_configured_sources(inputs):
+    inputs['domain']['entity_fields']['id'] = inputs['slot']['attributes']['boundary']['phrases']['le']
+    inputs['domain']['world_vars']['carrier_bills'] = '结算价是否可用'
+    inputs['config']['neutrality']['field_description_forbidden_terms'].append('自定义泄漏')
+    inputs['domain']['entity_fields']['created_week'] = '自定义泄漏'
+    check = next(c for c in compile_design(**inputs)['static_check']['checks']
+                 if c['name'] == 'field_descriptions_neutral')
+    fields = check['detail']['fields']
+    assert 'slot.attributes.boundary.phrases' in fields['entity_fields.id']['violations'][0]['sources']
+    assert 'issue.forbidden_words' in fields['world_vars.carrier_bills']['violations'][0]['sources']
+    assert 'construction.neutrality.field_description_forbidden_terms' in fields['entity_fields.created_week']['violations'][0]['sources']
+
+
 def test_every_implementation_on_every_instance(inputs, design):
     kernel = load_kernel(inputs['slot']['_kernel_path'])
     states = {v['version']: v['state'] for v in design['timeline']['versions']}

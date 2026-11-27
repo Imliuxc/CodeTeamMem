@@ -273,6 +273,10 @@ V2 project.yaml 可设 fallback_subnet_pool，必须为网络边界对齐的 IPv
 Stage 2 双报整批 exact 与逐实例 micro、逐记忆点 micro；parse_error 的整批实例均错，多标签分别进入对应 MP 分母，空标签不进 MP。默认 gate_scoring=per_instance（长期确认待定，PENDING USER CONFIRMATION），原阈值保留。缺失运行证据拒绝完整门禁，环境错误单列；负对照格式错误按可能全对的上界防止虚假低分。报告给出分母和计数，数值匹配只表示行为相容，不推断模型内部原因。验证与 Stage 5 增补诊断，保留按题统计单位。
 Docker readiness 失败必须在清理自己创建的资源前记录 world 日志、容器状态/退出码、网络别名和端点；不检查或记录容器环境变量，不删除非本 harness 创建的资源。详情见 `harness/V2_NOTES.md` 和 compiler README。
 
+## 2026-11-27 Round 9 字段说明中立性
+
+V2 编译把 `domain.entity_fields` 和 `domain.world_vars` 的全部说明作为固定分母；说明只能表达数据“是什么”，不能表达规则“怎么用”。`field_descriptions_neutral` 扫描 slot 的字符串候选值、完整 `phrases`/`exposure_phrases`、issue `forbidden_words` 和可配置的 `construction.neutrality.field_description_forbidden_terms`；任一子串命中即失败。报告保留每个字段的原说明、命中词及词来源；缺失、空值或非字符串同样失败。这仅是可复查的机械检查，未命中不能当作语义中立的证明。
+
 ## 2026-11-27：Oracle 回答配置独立诊断
 
 `PYTHONPATH=.. python3 -m benchmark4.harness.diagnostics.oracle_ablation --version datasets/refund_v2/artifacts/<fingerprint> --budget 1500000 --execute` 只读取现存编译 validation 和 stage2_inputs 快照；不编译、不调用 Gate 或 Stage 3–5，不更改原始实例、gold、kernel、recipe。凭据仅从命令环境读取。输出在该版本 `diagnostics/oracle_ablation/<UTC timestamp>/`，逐调用请求、完整响应、usage 与汇总保留，写入使用 exclusive-create，拒绝覆写。

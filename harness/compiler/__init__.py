@@ -46,6 +46,9 @@ def validate_inputs(project, domain, recipe, slot, config):
     maximum = config.get('history', {}).get('max_memory_points_per_event', 1)
     if type(maximum) is not int or maximum < 1:
         raise ValueError('history.max_memory_points_per_event must be a positive integer')
+    forbidden = config.get('neutrality', {}).get('field_description_forbidden_terms', [])
+    if not isinstance(forbidden, list) or any(not isinstance(term, str) or not term for term in forbidden):
+        raise ValueError('neutrality.field_description_forbidden_terms must be a list of non-empty strings')
     chain = recipe['evolution_chain']
     if not chain or not any(e['op'] == 'decide' for e in chain):
         raise ValueError('At least one effective version is required')
@@ -91,10 +94,63 @@ def compile_design(project, domain, recipe, slot, config, issue):
     events = model.skeleton(recipe, project, slot, line, rows)
     sources = implementations(slot, line, paths, events)
     report = check(recipe, project, domain, slot, config, line, ctx, paths, rows, events)
+    description_check = check_field_descriptions(domain, slot, issue, config)
+    report['checks'].append(description_check)
+    report['passed'] = report['passed'] and description_check['passed']
     neutral = not any(word in issue['issue'].format(entry=slot['entry_point']) + issue.get('hint', '') for word in issue['forbidden_words'])
     report['checks'].append(dict(name='issue_neutral', passed=neutral))
     report['passed'] = report['passed'] and neutral
     return dict(timeline=line, skeleton=events, contexts=ctx, instances=rows, wrong_paths=paths, static_check=report, impls=sources)
+
+
+def check_field_descriptions(domain, slot, issue, config):
+    terms = {}
+
+    def add(term, source):
+        if isinstance(term, str) and term:
+            terms.setdefault(term, set()).add(source)
+
+    for attribute, spec in slot.get('attributes', {}).items():
+        for candidate in spec.get('values', []):
+            if isinstance(candidate, str):
+                add(candidate, f'slot.attributes.{attribute}.values')
+        for phrase in spec.get('phrases', {}).values():
+            add(phrase, f'slot.attributes.{attribute}.phrases')
+        for phrases in spec.get('exposure_phrases', {}).values():
+            for phrase in phrases if isinstance(phrases, list) else [phrases]:
+                add(phrase, f'slot.attributes.{attribute}.exposure_phrases')
+    for term in issue.get('forbidden_words', []):
+        add(str(term), 'issue.forbidden_words')
+    for term in config.get('neutrality', {}).get('field_description_forbidden_terms', []):
+        add(term, 'construction.neutrality.field_description_forbidden_terms')
+
+    fields = {}
+    for group in ('entity_fields', 'world_vars'):
+        descriptions = domain.get(group, {})
+        if not isinstance(descriptions, dict):
+            fields[group] = {'description': descriptions, 'violations': [{'term': None, 'sources': ['invalid_mapping']}]}
+            continue
+        for name, description in descriptions.items():
+            violations = []
+            if not isinstance(description, str) or not description:
+                violations.append({'term': None, 'sources': ['description_must_be_non_empty_string']})
+            else:
+                lowered = description.lower()
+                for term, sources in sorted(terms.items()):
+                    if term.lower() in lowered:
+                        violations.append({'term': term, 'sources': sorted(sources)})
+            fields[f'{group}.{name}'] = {'description': description, 'violations': violations}
+    return {
+        'name': 'field_descriptions_neutral',
+        'passed': bool(fields) and all(not row['violations'] for row in fields.values()),
+        'detail': {
+            'denominator': len(fields),
+            'included': ['domain.entity_fields', 'domain.world_vars'],
+            'term_sources': {term: sorted(sources) for term, sources in sorted(terms.items())},
+            'fields': fields,
+            'boundary': '子串机械扫描；不证明语义中立，未命中不等于没有隐含规则。',
+        },
+    }
 
 
 def fingerprint(project_path, construction=None, root=ROOT):
