@@ -230,9 +230,30 @@ def test_masked_conditioned_on_answer(project):
     counts={}
     for i in v2_qa.items(project,'clawback_01'):
         key=(i['regime'],i['context']);counts[key]=counts.get(key,0)+1
-    assert all(n==(6 if r.startswith('single_role:') else 2 if r=='prior_probe' else 1) for (r,c),n in counts.items())
+    assert all(n==(6 if r.startswith('single_role:') or r in ('full_facts','oracle_rule') else 2)
+               for (r,c),n in counts.items())
     project.config['stage2']['single_role_repeats']=4
     assert sum(i['regime']=='single_role:dev_backend' and i['context']=='A' for i in v2_qa.items(project,'clawback_01'))==4
+
+
+def test_reference_repeats_configurable_with_default(project):
+    project.config['stage2'].pop('reference_repeats', None)
+    default = list(v2_qa.items(project, 'clawback_01'))
+    assert sum(i['regime']=='oracle_rule' and i['context']=='A' for i in default) == 6
+    assert sum(i['regime']=='full_facts' and i['context']=='A' for i in default) == 6
+    project.config['stage2']['reference_repeats'] = 4
+    configured = list(v2_qa.items(project, 'clawback_01'))
+    assert sum(i['regime']=='oracle_rule' and i['context']=='A' for i in configured) == 4
+    assert sum(i['regime']=='full_facts' and i['context']=='A' for i in configured) == 4
+    assert sum(i['regime']=='single_role:dev_backend' and i['context']=='A' for i in configured) == 6
+    assert sum(i['regime']=='prior_probe' and i['context']=='A' for i in configured) == 2
+
+
+@pytest.mark.parametrize('value', [0, -1, True, 1.5, '6'])
+def test_reference_repeats_must_be_positive_integer(project, value):
+    project.config['stage2']['reference_repeats'] = value
+    with pytest.raises(ValueError, match='positive QA run count required'):
+        list(v2_qa.items(project, 'clawback_01'))
 
 
 def test_unmasked_ambiguity(project):

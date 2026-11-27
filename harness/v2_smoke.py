@@ -21,6 +21,7 @@ def plan(project, case):
     view.config['qa']['repeats'] = max(counts.values())
     view.config['prior_probe']['runs'] = counts['prior_probe']
     view.config.setdefault('stage2', {})['single_role_repeats'] = counts['single_role']
+    view.config['stage2']['reference_repeats'] = max(counts['oracle_rule'], counts['full_facts'])
     for item in v2_qa.items(view, case):
         regime = item['regime']
         if regime.startswith('single_role:') and regime != 'single_role:' + role:

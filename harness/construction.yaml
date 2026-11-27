@@ -185,6 +185,7 @@ stage2:
     parse_error_max: 0.1
     oracle_per_instance_min: 0.8
   single_role_repeats: 6
+  reference_repeats: 6
   gate_scoring: per_instance
 
 history:

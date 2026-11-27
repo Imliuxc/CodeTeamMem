@@ -410,3 +410,7 @@ Stage 1 编译后、Stage 2 QA 前执行相同五项只读早审（`stage2.early
 - frozen/created_week 描述不得泄漏停收保留计费或周次决策：字段规则句负例和公共文本扫描。
 - 每项审查一次列全问题、引用单个真实文件：早审/后审 findings schema 与 validate_opinions。
 - 仅改评分优先 replay；smoke 不替代 Gate；quick 不替代提交前 full：重放身份校验、独立 smoke_runs 与提交前完整套件。
+
+## Round 10（2026-11-27 项目负责人已决定）
+
+Stage 2 的 `oracle_rule` 与 `full_facts` 改用 `stage2.reference_repeats`，默认 6；prior、single-role 与 smoke 各自沿用原独立次数配置。固定分母随参照档重复数扩为全部 validation 实例×6，失败调用不补抽、不替换；严格评分、Gate 阈值、逐实例 can-do、single-role 最坏情境和 parse_error 规则全部不变。依据是 Round 9 Oracle 83/93（0.892）低于 0.9，主要由 B 情境两次漏答订单 `605bc6b99c98f4999534ae03` 导致整批严格 parse_error，而相同设计的 Round 8 为 92/93；扩样用于降低参照档小样本波动，不能把跨轮差异解释为已确认的单一因果机制。

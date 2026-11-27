@@ -100,7 +100,9 @@ def items(project, case):
         probe = regime == 'prior_probe'
         runs = (cfg['prior_probe']['runs'] if probe else
                 cfg.get('stage2', {}).get('single_role_repeats', 6)
-                if regime.startswith('single_role:') else cfg['qa']['repeats'])
+                if regime.startswith('single_role:') else
+                cfg.get('stage2', {}).get('reference_repeats', 6)
+                if regime in ('full_facts', 'oracle_rule') else cfg['qa']['repeats'])
         if type(runs) is not int or runs < 1:
             raise ValueError('positive QA run count required')
         temperature = cfg['prior_probe']['temperature'] if probe else cfg['qa']['temperature']

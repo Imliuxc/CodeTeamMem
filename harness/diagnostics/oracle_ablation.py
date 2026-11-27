@@ -12,6 +12,8 @@ from .. import v2_qa
 
 FLASH = 'deepseek-v4-1-flash-260910'
 PRO = 'deepseek-v4-pro-ga-260813'
+DIAGNOSTIC_REFERENCE_REPEATS = 3
+DIAGNOSTIC_PRIOR_REPEATS = 10
 
 
 def canonical_digest(value):
@@ -41,8 +43,8 @@ def load_project(version, case):
     values = {p.stem:json.loads(p.read_text()) for p in paths}
     project = SimpleNamespace(compiled={case:{k:values[k] for k in ('contexts','instances','skeleton','timeline')}},
         inputs={case:{'domain':values['domain']}}, config=copy.deepcopy(values['config']))
-    project.config['qa']['repeats'] = 3
-    project.config['prior_probe']['runs'] = 10
+    project.config.setdefault('stage2', {})['reference_repeats'] = DIAGNOSTIC_REFERENCE_REPEATS
+    project.config['prior_probe']['runs'] = DIAGNOSTIC_PRIOR_REPEATS
     return project, {str(p.relative_to(version)):hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
 
 
@@ -130,6 +132,12 @@ def summarize(records, planned):
 
 class Experiment:
     def __init__(self, project, case, out, provider, budget):
+        # This standalone diagnostic has its own frozen sampling plan and must
+        # not inherit the admission flow's reference sample size.
+        project = copy.copy(project)
+        project.config = copy.deepcopy(project.config)
+        project.config.setdefault('stage2', {})['reference_repeats'] = DIAGNOSTIC_REFERENCE_REPEATS
+        project.config['prior_probe']['runs'] = DIAGNOSTIC_PRIOR_REPEATS
         self.project,self.case,self.out,self.provider,self.budget=project,case,out,provider,budget
         self.spent=0
         self.records=[]

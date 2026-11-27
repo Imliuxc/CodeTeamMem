@@ -46,6 +46,16 @@ def test_mock_single_regroup_and_parse_failure(tmp_path):
     with pytest.raises(FileExistsError): d.write_new(tmp_path/'00000_request.json',{})
 
 
+def test_diagnostic_reference_plan_is_independent_of_admission_config(tmp_path):
+    fixture = project()
+    fixture.config['stage2'] = {'reference_repeats': 9}
+    def provider(request):
+        payload=json.loads(request['input'][0]['content'])
+        return response(json.dumps({'result':{o['id']:int(o['id']) for o in payload['snapshot']['items']}}))
+    result=d.Experiment(fixture,'case',tmp_path,provider,100000).run(d.configurations()[0],'oracle_rule')
+    assert result['calls']==3 and result['batch_denominator']==3
+
+
 def test_reasoning_native_and_prior_temperature(tmp_path):
     def provider(request):
         assert request['extra_body']=={'thinking':{'type':'enabled'}}

@@ -345,3 +345,7 @@ Stage 1 编译后、Stage 2 QA 前执行相同五项只读早审（`stage2.early
 只改评分而公开输入、原始回答未变时，标准路径为 `--action run --stage 2 --replay-stage2-from <旧artifact目录> --budget N --approve <新指纹>`：重放原始答案，不重新抽样 QA；仍校验输入一致性，设计审查缓存不匹配时可能需要真实审查授权。
 
 快速迭代：`PYTHONPATH=.. python3 -B -m pytest harness/tests visualization/tests -q -p no:cacheprovider -m "not slow"`。每次提交前必须跑完整离线套件（去掉 `-m "not slow"`），完整套件失败禁止提交；quick 不能替代 full。
+
+## Round 10（2026-11-27 项目负责人已决定）
+
+Stage 2 正式参照档 `oracle_rule` 与 `full_facts` 使用 `stage2.reference_repeats`（默认6）；prior、single-role 和 smoke 继续使用各自独立次数配置。参照档分母是全部 validation 实例×6，`parse_error` 仍整批计零且不补抽；严格评分、Gate 阈值和负对照规则不变。决策依据为 Round 9 Oracle 83/93（0.892）未过0.9，主要是 B 情境两次漏掉 `605bc6b99c98f4999534ae03`，而同设计 Round 8 为92/93；扩样用于降低小样本波动，不构成对跨轮差异原因的确认。
