@@ -78,31 +78,33 @@ def generate(slot, config, ctx, line, paths, kernel):
             answer(kernel, slot, path, o, ctx[c]['world']) != kernel(o, ctx[c]['world'], ctx[c]['rule_state'], slot['constants']) for o in pool)]
         path['relevant_contexts'] = relevance[name]
     records = []
-    used_business_keys = {c: set() for c in ctx}
+    used_business_keys = set()
     counts = dict(history=config['instances']['history_count'], validation=config['instances']['validation_count'],
                   qa=config['instances']['qa_count'], hidden=config['instances']['coding_count'])
     k = config['instances']['min_discriminating_per_wrong']
     for batch in SETS:
         rows = []
         def unused(c, options):
-            return [o for o in options if tuple(sorted(o.items())) not in used_business_keys[c]]
+            return [o for o in options if tuple(sorted(o.items())) not in used_business_keys]
         def append(c, o):
             business_key = tuple(sorted(o.items()))
-            if business_key in used_business_keys[c]:
+            if business_key in used_business_keys:
                 raise ValueError(f'duplicate business-field tuple: {batch}/{c}/{dict(business_key)}')
-            used_business_keys[c].add(business_key)
+            used_business_keys.add(business_key)
             world, state = ctx[c]['world'], ctx[c]['rule_state']
             expected = kernel(o, world, state, slot['constants'])
             wrong = {name: answer(kernel, slot, p, o, world) for name, p in paths.items() if c in relevance[name]}
             wrong = {name: value for name, value in wrong.items() if value != expected}
             points = []
             for mp, p in line['memory_points'].items():
-                if mp not in ctx[c]['tested_points']:
+                label = ctx[c]['diagnostic_labels'].get(p['attr'])
+                if label is None:
                     continue
                 a = p['attr']
                 alternatives = slot['attributes'][a]['values']
                 if any(kernel(o, world, {**state, a: v}, slot['constants']) != expected for v in alternatives):
-                    points.append(mp)
+                    points.append(label)
+            points = list(dict.fromkeys(points))
             identifier = rng.randbytes(config['instances']['id_bytes']).hex()
             rows.append(dict(set=batch, id=identifier, context=c, order={**o, 'id': identifier}, expected=expected, points=points, wrong_answers=wrong))
         for c, context in ctx.items():

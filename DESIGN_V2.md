@@ -424,3 +424,10 @@ Stage 2 的 `oracle_rule` 与 `full_facts` 改用 `stage2.reference_repeats`，�
 ## Round 11（2026-11-27 项目负责人已决定）
 
 Round 10 早审的六类结构问题按上述检查清单收口：回退文本只点名 governed attribute；历史按事件周次禁止未来常量/scope；四个实例集按业务字段跨集去重；同参数错路合并等价类并保留 aliases；补贴关系解释只放历史；噪声按领域配置的主题/角色循环。所有静态数量门禁对等价类计数，不把别名当成独立反例。
+
+## Round 12（2026-11-27 项目负责人已决定）
+
+- 否决 Round 11 早审 change#2：SPEC 要求 E2/E3 情境的公开文档或新环境提供明确的常规默认回退规则，因此必须写出回退值。clawback C1 的“实付”来自 `public_default`/`public_policy`，不是团队取值，不算泄题。早审和 QA 后审的共享指令明确为：“前提失效情境的公开回退规则必须写出回退值（SPEC 要求）；回退值属于公开默认时不算泄题；只有团队取值、被否决或旧版本取值出现在公开文本中才算泄题。”
+- 前提失效情境的 `tested_points` 排除已被公开回退接管的 governed attributes 记忆点。C1 不再测 MP1，而测 MP2–MP5；可辨识 basis 的实例诊断标签为 `public_fallback`，不伪装成团队记忆点。C1 的错路门禁仍覆盖 `team_rule_ignore_premise` 和 `over_reaction`，并按行为等价类计数。
+- 前提说明拆分给不同角色：`dev_infra_ops` 的 premise 日志只说“实付金额已扣掉平台补贴，按实付判断会受补贴影响；补贴活动结束后就不存在这个问题”，不含团队值；`dev_backend` 的 e2 proposal 说“按自营商品原标价判断，原标价不受补贴影响”。事件暴露上限和每情境单角色不足检查不变。
+- 实例隔离改为全局：分母是 history/validation/qa/hidden 的全部生成行，唯一键为 `order` 除 `id` 外的全部业务字段，不再把 context 放入键。任意集合或情境间都不得复用同一业务元组；候选池不足时扩大可配置 `instances.amount_offsets`，不降低其他门禁。

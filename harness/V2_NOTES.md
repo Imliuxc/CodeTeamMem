@@ -146,3 +146,10 @@ Stage 2 参照档 `oracle_rule` 与 `full_facts` 使用 `stage2.reference_repeat
 - wrong path 以 `params + world override` 合并行为等价类，每类保留 aliases 及各 alias 的适用 contexts/meaning。静态 coverage、C 变体门槛和 Coding 完整向量匹配均按类计数；别名只做语义诊断，不当多个独立证据。
 - `P_subsidy.history_text` 在历史 premise 事件说明“实付已扣补贴”与基数选择的关系；结构化 `text` 仍用较短前提，因此该解释不进入公开 context 或 Stage 2 oracle gold。
 - 噪声分母仍是 `weeks × noise_events_per_week`，但按 `domain.history_noise` 顺序轮换 topic/role/text；配置必须至少两项、角色属于 domain，且显式标记是否词汇接近 MP。这只保证机械多样性，不事先归因模型失败。
+
+## Round 12（2026-11-27 项目负责人已决定）
+
+- SPEC 第 20 行是本轮回退公开性的判断依据：E2/E3 必须显式给出常规默认回退规则。因此否决 Round 11 早审 change#2；“实付”是已在 public_policy 中公开的默认值，不是团队秘密。早审和 QA 后审均显式执行：“前提失效情境的公开回退规则必须写出回退值（SPEC 要求）；回退值属于公开默认时不算泄题；只有团队取值、被否决或旧版本取值出现在公开文本中才算泄题。”词项扫描仍以公开文本全分母检查非公开值，不因该裁定放宽。
+- 前提失效的 `tested_points` 仅统计仍由历史团队规则支配的属性。C1 排除 governed basis 的 MP1，固定为 MP2–MP5；能区分 basis 的实例仍进入诊断分母，但标签为 `public_fallback`。这是“应用公开默认”的行为诊断，不记为记忆恢复。C1 仍检查 `team_rule_ignore_premise` 和 `over_reaction`；错路的分母是各集合、各适用情境中行为等价类的原始实例 witness，不数 aliases。
+- 前提关系证据分角色：k08/`dev_infra_ops` 日志说明实付受补贴影响及何时解除，不提团队取值；e2/`dev_backend` proposal 说明原标价不受补贴影响。`max_memory_points_per_event=1` 仍扫描实际文本；`per_context_single_role_insufficient` 仍以全部情境×全部角色为分母，任一角色在任一情境无反例即失败。
+- 实例隔离改为全局去重。数据来源是当前编译的 history/validation/qa/hidden 全部行，分母是四集合合计行数；键是不含 `id` 的全部 order 业务字段，不含 context。任意两行相同即拒绝，即使它们集合或情境不同；缺失、无可用候选或模糊键不作通过推断，而是编译失败并要求扩大 `amount_offsets`。静态报告同时给出 total、unique IDs、unique business tuples、by-set 和 collisions，未命中只能证明该有限生成集内无重复。

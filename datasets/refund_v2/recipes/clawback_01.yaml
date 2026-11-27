@@ -20,6 +20,7 @@ evolution_chain:
   set:
     basis: store_list
   proposed_by: dev_backend
+  proposal_text: 按自营商品原标价判断，原标价不受补贴影响
   implemented_by: dev_backend
   approved_by: pm_lead
   premise: P_subsidy

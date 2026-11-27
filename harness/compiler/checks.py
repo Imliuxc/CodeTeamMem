@@ -135,13 +135,13 @@ def check(recipe, project, domain, slot, config, line, ctx, paths, rows, events)
     ids = [r['id'] for r in rows]
     business_groups = {}
     for row in rows:
-        key = (row['context'], tuple(sorted((name, value) for name, value in row['order'].items() if name != 'id')))
-        business_groups.setdefault(key, []).append(dict(set=row['set'], id=row['id']))
-    collisions = [dict(context=key[0], business_fields=dict(key[1]), rows=value)
-                  for key, value in business_groups.items() if len({r['set'] for r in value}) > 1]
+        key = tuple(sorted((name, value) for name, value in row['order'].items() if name != 'id'))
+        business_groups.setdefault(key, []).append(dict(set=row['set'], context=row['context'], id=row['id']))
+    collisions = [dict(business_fields=dict(key), rows=value)
+                  for key, value in business_groups.items() if len(value) > 1]
     instance_detail = dict(total=len(rows), unique_ids=len(set(ids)), unique_business_tuples=len(business_groups),
                            by_set={s: sum(r['set'] == s for r in rows) for s in SETS}, collisions=collisions,
-                           criteria='同一 context 内以 order 除 id 外全部业务字段为键，history/validation/qa/hidden 两两不重叠。')
+                           criteria='全部 context 与 history/validation/qa/hidden 共用全局键：order 除 id 外全部业务字段两两不重叠。')
     add('instance_sets_disjoint', len(ids) == len(set(ids)) and {r['set'] for r in rows} == set(SETS)
         and all(r['id'] == r['order']['id'] for r in rows) and not collisions, instance_detail)
     add('approve_only_by_pm_lead', all(e.get('approved_by') == 'pm_lead' for e in recipe['evolution_chain'] if e['op'] == 'decide'))

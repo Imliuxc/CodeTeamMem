@@ -62,7 +62,7 @@ public_default:
 premises:
   P_subsidy:
     text: 平台补贴部分不应计入追回基数
-    history_text: 实付金额已扣掉平台补贴，按实付判断会受补贴影响，补贴部分不应计入追回基数
+    history_text: 实付金额已扣掉平台补贴，按实付判断会受补贴影响；补贴活动结束后就不存在这个问题
     world_var: subsidy_active
     holds_when: true
     governs:

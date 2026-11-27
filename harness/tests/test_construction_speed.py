@@ -6,6 +6,7 @@ import pytest
 from benchmark4.harness.compiler import ROOT, load_inputs
 from benchmark4.harness.compiler.public_text import scan_public_text
 from benchmark4.harness.stage1_design_review import CHECKS, validate_opinions
+from benchmark4.harness.stage1_design_review import INSTRUCTIONS
 from benchmark4.harness.tests.test_v2_qa import project
 from benchmark4.harness import v2_qa, v2_smoke
 from benchmark4.harness.budget_guard import BudgetGuard
@@ -22,6 +23,13 @@ def opinion(status='pass'):
 @pytest.mark.parametrize('status', ['pass', 'fail', 'unknown'])
 def test_multiple_findings(status):
     assert validate_opinions(['c'], opinion(status), {'compiled/c/skeleton.json': 'hash'}) == {'c': status}
+
+
+def test_review_instructions_treat_public_fallback_as_public_in_early_and_post_review():
+    policy = '前提失效情境的公开回退规则必须写出回退值（SPEC 要求）；回退值属于公开默认时不算泄题；只有团队取值、被否决或旧版本取值出现在公开文本中才算泄题。'
+    early = INSTRUCTIONS.split('先看 manifest.json')[0] + INSTRUCTIONS[INSTRUCTIONS.index('每题五项'):]
+    assert policy in INSTRUCTIONS
+    assert policy in early
 
 
 def test_invalid_second_source():

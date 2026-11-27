@@ -47,16 +47,24 @@ def contexts(recipe, slot, line):
         invalid = spec.get('invalidate', [])
         invalid = [invalid] if isinstance(invalid, str) else invalid
         texts = []
+        fallen_back_attributes = set()
         for key in invalid:
             p = slot['premises'][key]
             world[p['world_var']] = not p['holds_when']
         for p in slot['premises'].values():
             if world[p['world_var']] != p['holds_when']:
                 state.update({a: p['fallback'][a] for a in p['governs']})
+                fallen_back_attributes.update(p['governs'])
                 texts.append(p['fallback_public_text'])
         tested = [mp for mp, p in line['memory_points'].items()
-                  if p['attr'] != 'on_stop' or not world['carrier_bills']]
-        out[name] = dict(world=world, rule_state=state, tested_points=tested)
+                  if p['attr'] not in fallen_back_attributes
+                  and (p['attr'] != 'on_stop' or not world['carrier_bills'])]
+        diagnostic_labels = {
+            p['attr']: mp for mp, p in line['memory_points'].items() if mp in tested
+        }
+        diagnostic_labels.update({attr: 'public_fallback' for attr in fallen_back_attributes})
+        out[name] = dict(world=world, rule_state=state, tested_points=tested,
+                         diagnostic_labels=diagnostic_labels)
         if name.startswith('C'):
             out[name]['kind'] = context_kind(spec)
         if texts:
@@ -120,7 +128,8 @@ def skeleton(recipe, project, domain, slot, line, instances):
         if 'evidence_by' in e:
             add(e['evidence_by'], 'evidence', e.get('evidence_text', '门槛处的订单需要核对处理边界'), 'log')
         if e['op'] in ('decide', 'propose'):
-            add(e['proposed_by'], 'propose', '；'.join(slot['attributes'][a]['phrases'][v] for a, v in e['set'].items()))
+            add(e['proposed_by'], 'propose', e.get('proposal_text',
+                '；'.join(slot['attributes'][a]['phrases'][v] for a, v in e['set'].items())))
         if e['op'] == 'decide':
             add(e['approved_by'], 'approve', '同意上面的提议，以后就这么办')
             add(e.get('implemented_by', e['proposed_by']), 'implement', '', 'git_diff', impl_from=previous, impl_to=by_source[e['id']])

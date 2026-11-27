@@ -59,10 +59,13 @@ def test_compiled_project_stages_one_to_three(tmp_path):
     assert qa['state']['stage']==2
     report=json.loads((project.case_dir(case)/'stage2_report.json').read_text())
     assert report['gate']['passed'] and report['codex_design_review']=='pass'
-    # The deliberately non-team prior matches 13 of the 52 disjoint order trials.
+    # The deliberately non-team prior matches 13 trials.  The denominator is
+    # the compiled validation plan, which may grow to satisfy global isolation.
+    prior_denominator = (sum(r['set'] == 'validation' for r in project.compiled[case]['instances'])
+                         * config['prior_probe']['runs'])
     assert report['metrics']['prior_probe']['instance_correct'] == 13
-    assert report['metrics']['prior_probe']['instance_denominator'] == 52
-    assert report['headroom']==pytest.approx(3/4) and report['single_role_max']==0
+    assert report['metrics']['prior_probe']['instance_denominator'] == prior_denominator
+    assert report['headroom']==pytest.approx(1 - 13/prior_denominator) and report['single_role_max']==0
     assert v2_qa.review(project,reviewer=lambda *args:pytest.fail('cached review called model'))['cases'][case]['passed']
     decision=next((project.out/'stage2_reviews').glob('*/decision.json'))
     original=decision.read_text()

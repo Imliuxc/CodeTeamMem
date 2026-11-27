@@ -191,14 +191,14 @@ def test_overlap_fails(inputs, design):
 
 def test_business_field_overlap_across_sets_fails_even_with_distinct_ids(inputs, design):
     a = next(r for r in design['instances'] if r['set'] == 'history')
-    b = next(r for r in design['instances'] if r['set'] == 'qa' and r['context'] == a['context'])
+    b = next(r for r in design['instances'] if r['set'] == 'qa' and r['context'] != a['context'])
     identifier = b['id']
     b['order'] = {**a['order'], 'id': identifier}
     report = recheck(inputs, design)
     check = next(c for c in report['checks'] if c['name'] == 'instance_sets_disjoint')
     assert not check['passed']
-    assert check['detail']['collisions'][0]['context'] == a['context']
     assert {row['set'] for row in check['detail']['collisions'][0]['rows']} == {'history', 'qa'}
+    assert {row['context'] for row in check['detail']['collisions'][0]['rows']} == {a['context'], b['context']}
 
 
 def test_generated_business_tuples_are_disjoint_across_all_sets(design):
@@ -335,7 +335,7 @@ def test_identifiability_all_sets_and_prior_backgrounds(inputs, design):
 
 def test_impossible_identification_fails_compile(inputs):
     inputs['config']['instances']['amount_offsets'] = [-1, 1]
-    with pytest.raises(ValueError, match='Unidentifiable'):
+    with pytest.raises(ValueError, match='Unidentifiable|insufficient distinct'):
         compile_design(**inputs)
 
 
@@ -359,7 +359,11 @@ def test_all_context_role_pairs_have_counterexamples(design):
     for roles in report['detail'].values():
         assert len(roles)==5
         assert all(r['alternatives'] and not r['sufficient'] for r in roles.values())
-    assert design['contexts']['C1']['tested_points'] == ['MP1','MP2','MP3','MP4','MP5']
+    assert design['contexts']['C1']['tested_points'] == ['MP2','MP3','MP4','MP5']
+    assert design['contexts']['C1']['diagnostic_labels']['basis'] == 'public_fallback'
+    c1 = [r for r in design['instances'] if r['context'] == 'C1']
+    assert any('public_fallback' in r['points'] for r in c1)
+    assert all('MP1' not in r['points'] for r in c1)
 
 
 def test_role_holding_all_numeric_values_is_rejected(inputs):
@@ -406,9 +410,12 @@ def test_history_has_no_scope_before_its_introduction(inputs, design):
 
 
 def test_premise_relation_is_history_only(inputs, design):
-    explanation = '实付金额已扣掉平台补贴，按实付判断会受补贴影响，补贴部分不应计入追回基数'
+    explanation = '实付金额已扣掉平台补贴，按实付判断会受补贴影响；补贴活动结束后就不存在这个问题'
     premise = next(e for e in design['skeleton'] if e['purpose'] == 'premise')
     assert premise['must_express'] == explanation
+    proposal = next(e for e in design['skeleton'] if e['source'] == 'e2' and e['purpose'] == 'propose')
+    assert proposal['role'] == 'dev_backend'
+    assert proposal['must_express'] == '按自营商品原标价判断，原标价不受补贴影响'
     assert all(explanation not in c.get('public_text_added', '') for c in design['contexts'].values())
     assert explanation not in str(design['timeline']['gold'])
 
