@@ -95,7 +95,8 @@ models:
 keyframe:
   max_attempts: 3
 qa:
-  max_output_tokens: 4096
+  max_output_tokens: 6144
+  reasoning_char_limit: 800
   apply:
     instances_per_case: 10
     min_instances_per_memory_point: 2

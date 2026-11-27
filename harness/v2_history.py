@@ -13,7 +13,7 @@ from .common import read
 from .compiler import load_kernel
 from .project import digest, save, tree
 from .stream_vocabulary import identifiers
-from .v2_qa import parse, prompt as qa_prompt
+from .v2_qa import parse, prompt as qa_prompt, reasoning_char_limit
 
 
 def _calls(project, provider, tokenizer, guard, name):
@@ -148,7 +148,8 @@ def verification_items(project,case,public,sources):
                            payload=dict(entity_fields=project.inputs[case]['domain']['entity_fields'],regime=name,context=context,memory_text='\n'.join(r['text'] for r in rows),
                                         public_policy=project.inputs[case]['domain']['public_policy']+'\n'+state.get('public_text_added',''),
                                         snapshot=dict(world=state['world'],items=[r['order'] for r in instances]),
-                                        question='逐笔给出应向用户收回的运费（分）',output_schema={'result':'string_int_map'}))
+                                        question='逐笔给出应向用户收回的运费（分）',output_schema={'result':'string_int_map'},
+                                        _reasoning_char_limit=reasoning_char_limit(project.config)))
 
 
 def summarize(project,case,public,sources,records):

@@ -1,7 +1,10 @@
 from copy import deepcopy
+import json
 from types import SimpleNamespace
 import pytest
-from benchmark4.harness.v2_exam import attribute, summarize, source_ids, tau
+from benchmark4.harness.budget_guard import BudgetGuard
+from benchmark4.harness.stage1_provider import Utf8BoundTokenizer
+from benchmark4.harness.v2_exam import attribute, qa_trial, summarize, source_ids, tau
 from benchmark4.harness.memory_adapters.baselines import LongContextConcatAdapter, NaiveChunkRAGAdapter
 
 
@@ -55,3 +58,18 @@ def test_partial_chunks_not_complete_evidence():
     ids,covered=source_ids(a.retrieve_with_sources('退款规则'),public)
     assert ids==[1] and not covered
     assert source_ids({'text':'unknown','sources':None},public)==(None,set())
+
+
+def test_formal_qa_uses_configured_reasoning_limit():
+    row=dict(id='x',set='qa',context='A',expected=1,order={'id':'x'},points=[])
+    project=SimpleNamespace(compiled={'c':{'instances':[row],'contexts':{'A':{'world':{}}}}},
+        inputs={'c':{'domain':{'entity_fields':{},'public_policy':'public'}}},
+        config={'qa':{'reasoning_char_limit':321,'max_output_tokens':50}},
+        execution={'stage1':{'prompt_overhead_tokens':0}})
+    class Provider:
+        def __call__(self,text,*,max_output):
+            instruction=json.loads(text)['instruction']
+            assert '推理最多 321 个中文字符' in instruction
+            return dict(text='reason<FINAL>{"result":{"x":1}}</FINAL>',usage_tokens=1)
+    result=qa_trial(project,'c','A',[],Provider(),Utf8BoundTokenizer(),BudgetGuard(10000,enabled=True))
+    assert result['outcome']=='pass'

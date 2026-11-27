@@ -27,6 +27,7 @@ def test_validation_uses_all_contexts_and_role_facts(project):
         assert not history & r['expected'].keys()
         payload=json.loads(v2_qa.prompt(r))
         assert set(payload)=={'context','regime','memory_text','public_policy','snapshot','question','output_schema','instruction','entity_fields'}
+        assert r['_reasoning_char_limit']==800
         assert payload['entity_fields']==project.inputs['clawback_01']['domain']['entity_fields']
         assert not {'expected','gold','hidden_tests','wrong_paths','item_id','repeat','temperature'} & payload.keys()
         hidden_ids={x['id'] for x in project.compiled['clawback_01']['instances'] if x['set'] in ('qa','hidden')}
@@ -75,9 +76,28 @@ def test_candidate_per_attribute(project):
 def test_explicit_output_contract(project):
     item = next(v2_qa.items(project, 'clawback_01'))
     instruction = json.loads(v2_qa.prompt(item))['instruction']
-    for text in ('先逐步推理', '{"result": {...}}', '全部实例 id', 'JSON 整数', '代码围栏'):
+    for text in ('先逐步推理', '推理最多 800 个中文字符', '即使不确定', '给出最佳答案',
+                 '<FINAL>{"result":{"示例ID":0}}</FINAL>', '{"result": {...}}', '全部实例 id', 'JSON 整数', '代码围栏'):
         assert text in instruction
     assert v2_qa.parse('reason<FINAL>{"result":{"x":1}}</FINAL>', {'x'}) == {'x':1}
+
+
+def test_reasoning_char_limit_configurable_with_default(project):
+    project.config['qa'].pop('reasoning_char_limit')
+    default_item = next(v2_qa.items(project, 'clawback_01'))
+    assert default_item['_reasoning_char_limit'] == 800
+    assert '推理最多 800 个中文字符' in json.loads(v2_qa.prompt(default_item))['instruction']
+    project.config['qa']['reasoning_char_limit'] = 321
+    configured_item = next(v2_qa.items(project, 'clawback_01'))
+    assert configured_item['_reasoning_char_limit'] == 321
+    assert '推理最多 321 个中文字符' in json.loads(v2_qa.prompt(configured_item))['instruction']
+
+
+@pytest.mark.parametrize('value', [0, -1, True, 1.5, '800'])
+def test_reasoning_char_limit_must_be_positive_integer(project, value):
+    project.config['qa']['reasoning_char_limit'] = value
+    with pytest.raises(ValueError, match='positive qa.reasoning_char_limit required'):
+        next(v2_qa.items(project, 'clawback_01'))
 
 
 @pytest.mark.parametrize('raw', ['{"x":1}', '{"result":{"x":1},"extra":0}',

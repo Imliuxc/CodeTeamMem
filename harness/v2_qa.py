@@ -12,8 +12,23 @@ from .stage1_errors import EnvError
 from . import stage1_design_review as design
 
 
+DEFAULT_REASONING_CHAR_LIMIT = 800
+
+
+def _positive_reasoning_char_limit(value):
+    if type(value) is not int or value < 1:
+        raise ValueError('positive qa.reasoning_char_limit required')
+    return value
+
+
+def reasoning_char_limit(config):
+    return _positive_reasoning_char_limit(
+        config.get('qa', {}).get('reasoning_char_limit', DEFAULT_REASONING_CHAR_LIMIT))
+
+
 def items(project, case):
     data, inputs, cfg = project.compiled[case], project.inputs[case], project.config
+    reasoning_limit = reasoning_char_limit(cfg)
     events = data['skeleton']
     roles = sorted({e['role'] for e in events})
     regimes = ['prior_probe', *('single_role:' + role for role in roles), 'full_facts', 'oracle_rule']
@@ -39,13 +54,16 @@ def items(project, case):
                            memory_text=memory, entity_fields=inputs['domain']['entity_fields'], public_policy=inputs['domain']['public_policy'] + '\n' + state.get('public_text_added',''),
                            snapshot=dict(world=state['world'],items=[r['order'] for r in rows]),
                            question='逐笔给出应向用户收回的运费（分）', output_schema={'result':'string_int_map'},
-                           expected=expected, repeat=repeat, temperature=temperature)
+                           expected=expected, repeat=repeat, temperature=temperature,
+                           _reasoning_char_limit=reasoning_limit)
 
 
 def prompt(item):
-    payload = {k:v for k,v in item.items() if k not in ('expected', 'repeat', 'temperature', 'item_id')}
+    reasoning_limit = _positive_reasoning_char_limit(
+        item.get('_reasoning_char_limit', DEFAULT_REASONING_CHAR_LIMIT))
+    payload = {k:v for k,v in item.items() if k not in ('expected', 'repeat', 'temperature', 'item_id', '_reasoning_char_limit')}
     payload['instruction'] = ('依据公开说明、团队记录和当前观测回答；团队记录可能不完整或过时。'
-        '先逐步推理；推理部分不得出现最终标签，不得复述输出格式。然后仅输出一次最终块，唯一格式为 <FINAL>{"result":{"示例ID":0}}</FINAL>（字面示例，实际必须替换为本题全部实例 id）。'
+        f'先逐步推理，推理最多 {reasoning_limit} 个中文字符；推理部分不得出现最终标签，不得复述输出格式。即使不确定，也必须基于现有信息给出最佳答案，并始终输出这一个最终块。然后仅输出一次最终块，唯一格式为 <FINAL>{{"result":{{"示例ID":0}}}}</FINAL>（字面示例，实际必须替换为本题全部实例 id）。'
         '两个标签各出现一次，标签和内容均不得放入代码围栏；结束标签后立即结束回答。最终块内必须是单个 JSON 对象，精确顶层形状为 {"result": {...}}，'
         '顶层只能有 result；result 必须是对象，以 snapshot.items 中全部实例 id 为键，每个 id 恰好一次，'
         '不得缺少或增加键；值必须是 JSON 整数（不能是布尔值、浮点数或字符串）。'

@@ -87,7 +87,8 @@ def qa_trial(project,case,context,memory,provider,tokenizer,guard):
     item=dict(context=context,memory_text=memory,entity_fields=inputs['domain']['entity_fields'],
         public_policy=inputs['domain']['public_policy']+'\n'+data['contexts'][context].get('public_text_added',''),
         snapshot=dict(world=data['contexts'][context]['world'],items=[r['order'] for r in rows]),
-        question='逐笔给出应向用户收回的运费（分）',output_schema={'result':'string_int_map'})
+        question='逐笔给出应向用户收回的运费（分）',output_schema={'result':'string_int_map'},
+        _reasoning_char_limit=qa.reasoning_char_limit(project.config))
     prompt=qa.prompt(item)
     cfg=project.execution['stage1']
     measured={}

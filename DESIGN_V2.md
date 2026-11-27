@@ -358,3 +358,6 @@ D. `models.backbones` 分离 admission flash 和 comparison sol；Gate仅使用a
 Stage 2 single_role_repeats 默认6，其他QA仍qa.repeats=3，prior仍prior_probe.runs。single_role负对照按每角色×情境实际计划次数计算(pass+parse_error)/repeats，全部格式错实例仍计失败；同时报告prior上界及headroom下界。
 最终格式仅接受唯一 <FINAL>{"result":{"示例ID":0}}</FINAL>，实际键恰好为全部实例ID、值严格整数；推理不得复述标签，禁止代码围栏，闭标签后立即停止。保留先逐步推理，不接受裸JSON或其他分隔符。新parse_error记录保存parse_error_reason；历史记录不回写。Round3的13例已逐条重放：4例多标签、1例裸JSON缺标签、2例围栏导致闭标签后有文本、6例incomplete且4096输出token无标签。不能以最终尾部合法推断整条合法，也不能把全部错误归因分隔符不匹配。
 QA门禁通过后才调用原有Codex五项设计审查；本轮仅准入模型QA，不执行comparison或Stage3–5。
+
+## Round 5（2026-11-27 项目负责人已决定）
+所有 QA 档位共用有界推理约定：推理不超过 `qa.reasoning_char_limit` 个中文字符，默认 800；不确定时仍根据现有信息给出最佳答案，并始终输出唯一 `<FINAL>{"result":{"示例ID":0}}</FINAL>` 块。字面 FINAL 示例和严格解析规则不变。`qa.max_output_tokens` 从 4096 调为 6144，仅增加输出容量；Gate、门槛、负对照最坏情况规则、数据和配方均不变。

@@ -78,6 +78,8 @@ def test_fixed_validation_ablation_replay(tmp_path):
     items=list(history.verification_items(p,'clawback_01',public,sources))
     names={i['name'] for i in items}
     assert {'full_history','oracle_evidence','no_memory','drop_source:e2','drop_source:e5'}<=names
+    assert all(i['payload']['_reasoning_char_limit']==800 for i in items)
+    assert '推理最多 800 个中文字符' in json.loads(history.qa_prompt(items[0]['payload']))['instruction']
     records=[]
     for item in items:
         negative=item['name']=='no_memory' or item['name'].startswith(('single_role:','drop_events:'))
