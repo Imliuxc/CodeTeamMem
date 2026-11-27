@@ -39,6 +39,7 @@ codex exec resume --last "<follow-up>"
 ```
 
 Briefing rules:
+- Codex job hygiene: before every commit run the FULL offline suite with `PYTHONPATH=.. python3 -B -m pytest harness/tests visualization/tests -q -p no:cacheprovider`; never commit while it fails. The `-m "not slow"` quick suite is only for iteration and never replaces full verification.
 - Files on this machine are TSD-protected (bare git may see `%TSD-Header-###%` bytes). For git staging/commits follow `~/.claude/skills/push-gitlab-tsd/SKILL.md`; its scripts carry a quarantine attribute, so invoke them as `/bin/sh <script> <paths>` rather than executing them directly. Bare `git status` can report false modifications; confirm with `git show HEAD:<path> | cmp - <path>`.
 - Always restate the relevant invariants. Codex does not read this file's intent automatically.
 - Real model calls, real Docker runs, `--action run`/`lock`, or any budget-spending action still need explicit user authorization first; pass the approved `--budget` in the brief.

@@ -130,3 +130,6 @@ def test_stage2_pipeline_replays_existing_raw_without_provider_calls(tmp_path):
     assert saved['records']==source['records']
     assert saved['replay_source']['path']==str(source_path.resolve())
     assert saved['budget_accounted_tokens']==source['budget_accounted_tokens']
+
+
+pytestmark = pytest.mark.slow

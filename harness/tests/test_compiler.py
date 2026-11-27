@@ -375,3 +375,6 @@ def test_invalid_history_exposure_limit(inputs, value):
     inputs['config']['history']['max_memory_points_per_event']=value
     with pytest.raises(ValueError, match='history.max_memory_points'):
         compile_design(**inputs)
+
+
+pytestmark = pytest.mark.slow

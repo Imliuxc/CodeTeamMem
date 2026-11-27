@@ -120,3 +120,16 @@ QA门禁通过后才调用原有Codex五项设计审查；本轮仅准入模型Q
 每角色×情境静态枚举与 Stage 2 single_role 都包含该角色 implement/diff 文本；full_facts 同样包含 diff。静态检测保守授予角色任何已显露的现行值（即使同时出现旧值或废案），公开前提回退仍约束有效值；必须存在产生不同 validation 输出的相容候选，才判单角色不足。这是结构可区分性，不是模型行为归因。
 配方 implemented_by 独立于 proposed_by/approved_by：e1/e8/e9 配置由 dev_infra_ops 提交；e2/e5/e6 口径、边界、停收逻辑由 dev_backend 实现。提议与 PM 批准结构不变。k39 归运维，仅暴露 MP4（fee=600）；其他四项需其他事件。
 设计审查每项 source 必须恰好为一个 manifest 路径，JSON Schema enum 列出全部合法路径；locator 单独定位，禁止拼接路径，严格验证器不放宽。所有现行结论以新指纹证据为准；旧运行记录只读。Stage 2 固定分母、parse_error 计失败、Round 6 上界、Gate 阈值不变。
+
+
+## 2026-11-27 构题快速迭代
+
+Stage 1 编译后、Stage 2 QA 前执行相同五项只读早审（`stage2.early_review: true`）；不含 QA 记录，失败或证据无效不得开始 QA。check 始终离线，不调用审查模型。早审与 QA 后审分别按输入 digest 缓存；每项 findings 数组必须列出全部问题，每条精确引用单个 manifest source 与 locator。QA 后审仍是准入条件。
+
+公共泄漏扫描分母为所有 entity/world 描述、public_policy、每情境 public_text_added、issue/hint/signature 和 repo_base（含 tests_base）文本。历史事件不扫描；非公开默认候选的完整短语及有区分度的标量词、neutrality.extra_terms、team_decision_constants 命中即失败，逐条报告 file/text/term。公开默认值允许，情境中逐字前提回退句允许；概念名称不是规则，字段恢复原标价、结算价、补贴；neutrality.concept_terms 要求描述与编译历史同时包含配置的同一概念词，缺失或同义绕行失败。字段说明另用 field_description_forbidden_terms 拦截停收保留计费、费率调整老单新单等规则句。ASCII/数字按词边界，中文按短语；缺失或非文本描述失败。机械检查不证明语义无泄漏，未命中不是因果结论。
+
+`--action smoke --stage 2 --budget N` 为单独诊断：每情境 oracle_rule/full_facts 各1次、prior_probe 5次、一个角色1次，均由 stage2.smoke 配置。parse_error 保留在全部计划调用分母、整批实例计错；逐实例准确率按 regime 全部实例×重复数计。parse_error_rate > 0.1 或 Oracle < 0.8 标记协议问题（阈值可配）；预算/环境中断 complete=false。smoke 同样先通过早审，结果仅写 smoke_runs，不产生或替代 Gate 证据。此批只使用 mock 测试，不代表模型实测。
+
+只改评分而公开输入、原始回答未变时，标准路径为 `--action run --stage 2 --replay-stage2-from <旧artifact目录> --budget N --approve <新指纹>`：重放原始答案，不重新抽样 QA；仍校验输入一致性，设计审查缓存不匹配时可能需要真实审查授权。
+
+快速迭代：`PYTHONPATH=.. python3 -B -m pytest harness/tests visualization/tests -q -p no:cacheprovider -m "not slow"`。每次提交前必须跑完整离线套件（去掉 `-m "not slow"`），完整套件失败禁止提交；quick 不能替代 full。

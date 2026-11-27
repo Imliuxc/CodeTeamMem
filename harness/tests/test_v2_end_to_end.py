@@ -157,3 +157,6 @@ def test_project_stage_one_to_five_offline(tmp_path):
     (project.out/'sources.json').write_text('{}')
     with pytest.raises(ValueError, match='provenance|evidence|sequence'):
         run_project(project, 'run', stage=5, adapters=adapters, sandbox_factory=mock_workspace, **common)
+
+
+pytestmark = pytest.mark.slow

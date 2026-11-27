@@ -157,3 +157,6 @@ def test_project_negative_control_pause_keeps_raw_and_never_retries(tmp_path):
     assert any(r['outcome']=='parse_error' and r['raw_answer']=='broken' for r in saved['records'])
     state=read(p.out/'state.json')
     assert state['status']=='EVIDENCE_INSUFFICIENT' and state['failures']=={}
+
+
+pytestmark = pytest.mark.slow

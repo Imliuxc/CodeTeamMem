@@ -64,3 +64,6 @@ def test_dynamic_profiles_accept_arbitrary_names():
     assert world.snapshot('C12', {}) == {'available': True}
     with pytest.raises(ValueError):
         World({})
+
+
+pytestmark = pytest.mark.slow

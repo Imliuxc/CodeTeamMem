@@ -332,3 +332,16 @@ Stage 2 负对照最坏上界改为“可恢复内容相容”：宽松恢复器
 C1 的公开前提回退必须明确说明它覆盖哪些受管属性的团队约定，并说明其他团队约定继续有效；不能只给回退值而让“公开总则优先还是团队约定优先”留有歧义。每条 premise 用 `fallback_override_text_by_attribute` 对 `governs` 逐属性声明覆盖句，声明必须逐字出现在 `fallback_public_text`，且明确包含“团队”与“不再适用/失效/作废/被覆盖”之一；静态检查只验证这一受控结构和字面一致性，不宣称理解任意自然语言同义改写。clawback_01 的公开文本改为：“无平台补贴时，团队按原标价计算追回基数的约定不再适用，追回基数改按实付金额判断；其余团队约定仍然有效”。
 
 公开订单 loader 必须保留内核和 reference 使用的全部字段，`created_week` 作为必需的非负整数进入 `FIELDS`；缺失字段不做默认补全。clawback kernel 与编译生成的 reference 对缺失 `created_week` 直接抛错，不能静默按周9新单处理。例：老单 `created_week=8`、实付9000、原标价11000、冻结计费，在 C1 实付回退下经 loader 后仍应追回800分。
+
+
+## 2026-11-27 构题快速迭代
+
+Stage 1 编译后、Stage 2 QA 前执行相同五项只读早审（`stage2.early_review: true`）；不含 QA 记录，失败或证据无效不得开始 QA。check 始终离线，不调用审查模型。早审与 QA 后审分别按输入 digest 缓存；每项 findings 数组必须列出全部问题，每条精确引用单个 manifest source 与 locator。QA 后审仍是准入条件。
+
+公共泄漏扫描分母为所有 entity/world 描述、public_policy、每情境 public_text_added、issue/hint/signature 和 repo_base（含 tests_base）文本。历史事件不扫描；非公开默认候选的完整短语及有区分度的标量词、neutrality.extra_terms、team_decision_constants 命中即失败，逐条报告 file/text/term。公开默认值允许，情境中逐字前提回退句允许；概念名称不是规则，字段恢复原标价、结算价、补贴；neutrality.concept_terms 要求描述与编译历史同时包含配置的同一概念词，缺失或同义绕行失败。字段说明另用 field_description_forbidden_terms 拦截停收保留计费、费率调整老单新单等规则句。ASCII/数字按词边界，中文按短语；缺失或非文本描述失败。机械检查不证明语义无泄漏，未命中不是因果结论。
+
+`--action smoke --stage 2 --budget N` 为单独诊断：每情境 oracle_rule/full_facts 各1次、prior_probe 5次、一个角色1次，均由 stage2.smoke 配置。parse_error 保留在全部计划调用分母、整批实例计错；逐实例准确率按 regime 全部实例×重复数计。parse_error_rate > 0.1 或 Oracle < 0.8 标记协议问题（阈值可配）；预算/环境中断 complete=false。smoke 同样先通过早审，结果仅写 smoke_runs，不产生或替代 Gate 证据。此批只使用 mock 测试，不代表模型实测。
+
+只改评分而公开输入、原始回答未变时，标准路径为 `--action run --stage 2 --replay-stage2-from <旧artifact目录> --budget N --approve <新指纹>`：重放原始答案，不重新抽样 QA；仍校验输入一致性，设计审查缓存不匹配时可能需要真实审查授权。
+
+快速迭代：`PYTHONPATH=.. python3 -B -m pytest harness/tests visualization/tests -q -p no:cacheprovider -m "not slow"`。每次提交前必须跑完整离线套件（去掉 `-m "not slow"`），完整套件失败禁止提交；quick 不能替代 full。

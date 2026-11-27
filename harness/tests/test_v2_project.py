@@ -107,3 +107,6 @@ def test_invalid_subnet_pool_rejected(tmp_path,pool):
     path=tmp_path/'project.yaml'
     path.write_text(yaml.safe_dump({'fallback_subnet_pool':pool}))
     with pytest.raises(ValueError): V2Project(path)
+
+
+pytestmark = pytest.mark.slow
