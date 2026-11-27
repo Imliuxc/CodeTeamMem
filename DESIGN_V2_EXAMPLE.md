@@ -1,941 +1,294 @@
-# V2 全流程示例：clawback_01（退货运费追回）
+# V2 落地方案全流程说明：以 clawback_01 为例
 
-状态：设计说明，**尚未实施**。本文用一道题把 V2 的每个 Stage 走一遍：每一步输入什么、做什么、产出什么数据结构，以及每个字段的含义。设计原则见 [DESIGN_V2.md](DESIGN_V2.md)。
-
-标注：【现有】仓库已有；【改造】在现有基础上修改；【新建】尚不存在。文中数据结构都是**计划中的格式**，用来说明字段，不是已有代码。文中的金额答案都按本文规则手算，可以核对；标为"示意"的成绩数字是假设值，只用来说明计算方法。
+> 本文描述**当前已经落地的实现**，不是最初的计划。依据：仓库代码（`harness/compiler/`、`harness/v2_*.py`、`domains/refund/`、`datasets/refund_v2/`、`harness/construction.yaml`）和最新一次真实运行的产物。原则性设计见 [DESIGN_V2.md](DESIGN_V2.md)，精确的计分口径和分母见 [harness/V2_NOTES.md](harness/V2_NOTES.md)。
+>
+> 文中的订单编号只保留前 6 位，金额单位都是"分"。标"实测"的数字来自真实运行，其余数字都可以按文中规则手算核对。
 
 ---
 
 ## 0. 总览
 
-### 0.1 目标（所有设计的判断标准）
+### 0.1 目标
 
-衡量一个 Memory 系统能否帮接手者**写对**"只看代码写不对、只有记住团队历史才写得对"的代码。主分是 Coding；QA 一是在前期验证设计，二是和 Coding 对比，说明"只考 QA 不够"。
+衡量一个 Memory 系统能不能帮接手代码的人**写对**一类代码：只看代码写不对，必须记住团队历史才写得对。主要分数来自 Coding；QA 有两个用途：一是在前期验证题目设计，二是和 Coding 做对比，说明"只考 QA 不够"。
 
-### 0.2 流程总图
+### 0.2 五个阶段
 
-```
-Stage 0  人工准备：领域包 + slot + 配方                  人工
-   │  Gate 0：人工审领域包和 slot（每个领域一次）
-Stage 1  设计编译：算出时间线、事件骨架、情境、实例、错解     程序，不调模型
-   │  Gate 1：静态检查全部通过
-Stage 2  QA 设计验证：这套设计有没有区分效果               调模型，便宜
-   │  Gate 2：区分度达标 + Codex 设计审查通过
-Stage 3  Coding 可判性验证：测试能否判出、只看代码能否做对    Docker + 模型
-   │  Gate 3：判别、探针、Oracle 规则 Coding 达标
-Stage 4  团队历史生成与验真：把骨架写成对话并验证            调模型
-   │  Gate 4：消融达标 + 人工抽样通过 → 锁定
-Stage 5  正式测量：论文数字唯一来源                        调模型
-```
+| 阶段 | 回答什么问题 | 花钱吗 | 不通过时退回到 |
+|---|---|---|---|
+| Stage 0 人工准备 | 写领域包、slot、配方 | 否 | — |
+| **Stage 1 设计编译** | 题目在结构上成立吗？ | 否，纯程序 | 改 slot 或配方 |
+| **Stage 2 QA 设计验证** | 这套团队记忆设计有区分效果吗？ | 调模型，便宜 | 改设计，重新编译 |
+| **Stage 3 Coding 可判性** | 隐藏测试能判出"用没用对团队规矩"吗？只看代码能做对吗？ | Docker 加模型 | 改 slot、代码底座或 issue |
+| **Stage 4 团队历史生成与验真** | 写出来的对话有没有把设计讲出来、有没有泄露答案？ | 调模型 | 单句重写，或者改配方 |
+| **Stage 5 正式测量** | 各 Memory 系统在 Coding 上带来多少净收益？ | 调模型 | — |
 
-不通过时退回哪里：
+每个阶段结束都有一道 Gate，监督模式下会停下来等确认。同一阶段失败两次就熔断。**Stage 1–4 的所有模型成绩只用来决定这道题能不能入库，不进论文**，论文里的数字只来自 Stage 5。
 
-| 失败位置 | 退回 | 说明 |
-|---|---|---|
-| Gate 1 | 改配方或 slot | 不花钱 |
-| Gate 2 | 改配方（换取值、加旋钮）或 slot | 设计本身没有区分度 |
-| Gate 3 | 改 slot、代码底座或 issue 模板 | 测试判不出，或者只看代码就能做对 |
-| Gate 4 单句校验失败 | 只重写这一句，最多 `render.max_regenerations` 次 | 渲染问题 |
-| Gate 4 消融失败 | 改配方 | 历史没有把设计讲出来 |
-| 同一 Stage 失败两次 | 熔断，停下来讨论简化【现有机制】 | |
+### 0.3 本题当前进度
 
-Stage 1–4 的所有模型成绩**只用来决定入库**，不进论文。
-
-### 0.3 基本名词
-
-| 名词 | 含义 | 本例 |
-|---|---|---|
-| case | 一道题 | `clawback_01` |
-| slot | 一个决策点（代码里团队定了规矩的地方） | `clawback`：退货时追回多少运费 |
-| attribute（属性） | 决策点的一个可选维度 | `basis` 按什么金额判断 |
-| value（取值） | 属性的一个候选 | `paid` / `store_list` / `settled` |
-| memory point（记忆点，MP） | 某个属性的团队取值，也就是"要记住的一件事" | MP1：basis 取 store_list |
-| context（情境） | 考试时外部世界的状态 | A、B、C1、C2 |
-| regime（记忆档） | 给模型什么记忆 | 无记忆、系统记忆、完整历史、Oracle 证据、Oracle 规则 |
-| condition（条件） | 怎么问 | QA 直问、Coding 提示、Coding 自然 |
-| wrong path（错误答法） | 一种典型的错误做法 | 照公开默认做 |
-| instance（实例） | 一笔用来出题的订单 | `R-5101` |
+- Stage 1：通过，编译检查全部通过。
+- Stage 2：第 8 轮 QA 通过但审查有一项不过；第 9 轮修好了审查指出的泄露，但 Oracle 以 89.2% 卡在 0.9 门槛下；第 10 轮正在用新流程重跑（见 5.6、第 7 节）。
+- Stage 3–5：代码已经实现，还没有真实跑过。
 
 ---
 
-## 1. 目录结构
-
-原则：**人工写的源文件进 git；程序生成的产物不进 git，按输入指纹分版本存放。** 旧的 pilot 数据集原样保留、只读，不改写。
+## 1. 目录结构（实际存在的）
 
 ```
 benchmark4/
-├── SPEC.md  DESIGN_V2.md  DESIGN_V2_EXAMPLE.md  README.md ...   文档
+├── DESIGN_V2.md / DESIGN_V2_EXAMPLE.md / harness/V2_NOTES.md   设计、示例、计分口径
+├── domains/refund/                     领域包（人工写，进 git）
+│   ├── domain.yaml                     角色、行话、字段说明、世界变量、公开政策
+│   ├── slots/clawback.yaml             slot：5 个属性、候选、公开默认、前提
+│   ├── kernels/clawback.py             内核：给定订单 + 世界 + 参数，算出标准答案
+│   ├── issues/return_settlement.yaml   Coding 任务的 issue 模板
+│   └── repo_base/                      考生拿到的代码底座
+│       ├── refunds/returns.py          待实现：settle_return(order, world)
+│       ├── refunds/orders.py           订单读取（保留全部字段，包括 created_week）
+│       ├── refunds/ledger.py
+│       └── tests_base/test_interface.py   公开测试，只查接口
+├── datasets/refund_v2/
+│   ├── project.yaml                    项目配置
+│   ├── recipes/clawback_01.yaml        配方：演化链、情境
+│   └── artifacts/<版本指纹>/           运行产物（不进 git）
+│       ├── stage1_compile/clawback_01/  timeline / skeleton / contexts / instances / wrong_paths / static_check / impls/
+│       ├── cases/clawback_01/stage2_qa.json      Stage 2 每次调用的原始记录
+│       ├── cases/clawback_01/stage2_report.json  Stage 2 报告
+│       ├── stage2_reviews/<摘要>/attempt/report.json   Codex 设计审查
+│       └── state.json                   当前阶段和状态
 ├── harness/
-│   ├── config.yaml              【现有】执行限额（步数、token 等），冻结，不改
-│   ├── construction.yaml        【新建】构题门槛、探针次数、难度旋钮（你可以改）
-│   ├── compiler/                【新建】Stage 1 编译器
-│   ├── project_factory.py 等    【改造】Stage 编号改为 1–5，接入编译器输出
-│   └── tests/                   【现有+新建】离线测试
-├── domains/                     【新建】领域包：人工写，进 git，多个项目共用
-│   └── refund/
-│       ├── domain.yaml          角色、行话、实体字段、世界变量、公开政策
-│       ├── repo_base/           代码底座（考生拿到的仓库）
-│       ├── slots/clawback.yaml  slot 定义
-│       ├── kernels/clawback.py  内核：给定参数算标准答案（每个 slot 写一次）
-│       └── issues/return_settlement.yaml   issue 模板
-├── datasets/
-│   ├── refund_v2/               【新建】一个 V2 项目 = 一条共享历史 + 若干题
-│   │   ├── project.yaml         项目配置：用哪个领域、有哪些题、历史长度
-│   │   ├── recipes/
-│   │   │   └── clawback_01.yaml 配方：每题一份，人工写
-│   │   └── artifacts/<version>/ 生成产物，不进 git（<version> 由全部输入的指纹决定）
-│   │       ├── stage1_compile/clawback_01/      时间线、骨架、情境、实例、错解、各版本实现
-│   │       ├── stage2_qa_validation/clawback_01/
-│   │       ├── stage3_coding_validation/clawback_01/
-│   │       ├── stage4_history/                  public_stream.jsonl、sources.json、验真报告
-│   │       ├── PROJECT_LOCKED.json              【现有机制】
-│   │       └── stage5_runs/<run_id>/<记忆档>/<case>/<context>/<repeat>/
-│   ├── refund_pilot/  refund_four/  refund_project/   【现有】V2 之前的 pilot：代码删除；本地运行记录处理方式待用户决定
-├── seeds/                       【现有】旧手写 seed：删除
-├── docker/                      【现有】外部世界服务、工作区镜像
-├── visualization/               【改造】看板阶段编号改为 1–5
-└── reports/                     【现有】
+│   ├── construction.yaml               构题门槛、次数、预算、模型（用户可改）
+│   ├── config.yaml                     冻结的执行限额（不改）
+│   ├── compiler/                       Stage 1 编译器和静态检查
+│   ├── v2_qa.py                        Stage 2
+│   ├── v2_coding.py                    Stage 3
+│   ├── v2_history.py                   Stage 4
+│   ├── v2_exam.py                      Stage 5
+│   └── v2_factory.py / project_factory.py   阶段调度、Gate、预算
+├── visualization/                      本地只读看板（http://127.0.0.1:8765）
+└── reports/codex_jobs/                 每次 Codex 任务的任务书、日志、报告
 ```
 
-`<version>` 沿用现有项目模式的做法：输入文件（领域包、配方、project.yaml、construction.yaml、框架代码）任何一个变化，就生成新版本目录，旧版本不覆盖。
+**版本指纹**：只要任何输入文件变了（领域包、配方、construction.yaml、编译器代码），就会生成新的版本目录，旧目录保留不动。看板把这些版本按时间顺序显示为"第 N 轮"。
 
 ---
 
-## 2. Stage 0：人工准备
+## 2. Stage 0：人工输入
 
-这一步取代现在"每道题手写完整 seed + 参考实现 + 隐藏测试 + 错解"。领域包和 slot 每个领域写一次，配方每道题写一份。
+### 2.1 领域包 `domains/refund/domain.yaml`
 
-### 2.1 领域包：`domains/refund/domain.yaml`
-
-```yaml
-domain: refund
-roles: [pm_lead, dev_backend, dev_frontend, dev_infra_ops, qa_engineer]
-jargon:
-  dev_infra_ops: {对账: 对平, 追回运费: 扣回运费}
-  qa_engineer:   {边界: 卡线}
-entity: order
-entity_fields:
-  id: 订单编号
-  paid_cents: 用户实际支付金额（分）
-  store_list_cents: 店铺商品标示售价（分）
-  settled_cents: 平台与商家的清算金额（分）
-  frozen: 订单是否处于冻结计费状态
-  created_week: 订单创建时的项目周次
-world_vars:
-  subsidy_active: 平台出资优惠活动是否进行中
-  carrier_bills: 承运商是否仍向平台收运费
-public_policy: >
-  通用运费追回规则：按实付金额判断，低于 10000 分追回 800 分，其余为 0。
-  承运商停止收费时，默认所有订单免追回。有本组已确认的约定时按约定办理。
-```
-
-| 字段 | 含义 | 用在哪里 |
+| 字段 | 内容 | 作用 |
 |---|---|---|
-| `domain` | 领域名 | 目录名、版本指纹 |
-| `roles` | 这个领域会出现的角色，沿用 SPEC 的五个角色 | 配方里指定谁说话；Stage 2 单角色档 |
-| `jargon` | 各角色的行话：同一件事，不同角色用不同的词 | Stage 4 渲染对话时让不同角色说法不同，检索必须跨越用词差异 |
-| `entity` / `entity_fields` | 出题用的实体（这里是订单）及每个字段的含义 | 实例生成、QA 题面的字段说明、代码底座的数据结构 |
-| `world_vars` | 外部世界服务能返回的客观状态 | 情境（A/B/C）靠改这些变量来构造；代码通过 `world` 参数读取 |
-| `public_policy` | 公开文档，考生在所有档位都能看到 | 等于"没有团队记忆时会怎么做"；前提失效时的回退规则也写在这里 |
+| `roles` | pm_lead、dev_backend、dev_frontend、dev_infra_ops、qa_engineer | 历史里出现的角色 |
+| `jargon` | 运维把"对账"说成"对平"、把"追回运费"说成"扣回运费"；QA 把"边界"说成"卡线" | 让同一件事在不同角色口中说法不同 |
+| `entity_fields` | 订单每个字段的含义 | 每道 QA 题和 Coding 任务都会附上这份说明 |
+| `world_vars` | `subsidy_active`：平台补贴活动是否进行中；`carrier_bills`：承运商是否仍向平台收运费 | 情境（A/B/C1/C2）就是通过改这两个变量构造出来的 |
+| `public_policy` | "通用运费追回规则：按实付金额判断，低于 10000 分追回 800 分，其余为 0。承运商停止收费时，默认所有订单免追回。有本组已确认的约定时按约定办理。" | 所有档位都能看到；等于"没有团队记忆时的做法" |
 
-`entity_fields` 和 `world_vars` 只解释字段“是什么”，不解释规则“怎么用”。编译器以全部字段和世界变量为固定分母，扫描 slot 候选值与完整候选措辞、issue `forbidden_words` 及 `construction.neutrality.field_description_forbidden_terms`；任一命中即静态检查失败。这是子串机械检查，不证明未命中的文本已语义中立；例如旧 `frozen` 说明中的“承运商停收时…保留计费”会命中默认禁词并被拒绝。
+**字段说明的规则：只写"这个字段是什么"，不写"规则怎么用它"。** 当前写法：
 
-`repo_base/` 是代码底座，要求见 DESIGN_V2 第四部分：规模适中，包含"已经决定的情况"的实现，没有解释性注释，命名中立，前提变量通过 `world` 参数传入。
-
-### 2.2 slot（Round 3，2026-11-26）
-
-完整源定义如下；候选为3×2×3×3×3=162组，fee和over_threshold_fee为属性，阈值10000和老单费800为常量。
-
-```yaml
-slot: clawback
-decision: 退货时向用户追回多少运费（分）
-entry_point: refunds.returns.settle_return
-attributes:
-  basis:
-    values:
-    - paid
-    - store_list
-    - settled
-    phrases:
-      paid: 按实付金额判断
-      store_list: 按自营商品原标价判断
-      settled: 按结算价判断
-  boundary:
-    values:
-    - lt
-    - le
-    phrases:
-      lt: 低于门槛才追回
-      le: 不超过门槛（含等于）都追回
-  on_stop:
-    values:
-    - all_zero
-    - frozen_keep
-    - keep_all
-    phrases:
-      all_zero: 承运商停收时全部免追回
-      frozen_keep: 承运商停收时未冻结计费订单免追回、冻结计费订单照原规则
-      keep_all: 承运商停收时平台仍承担运费，所有订单照原规则追回
-  fee:
-    values:
-    - 800
-    - 600
-    - 500
-    phrases:
-      800: 门槛内新单追回800分，周9前老单仍追回800分
-      600: 门槛内新单追回600分，周9前老单仍追回800分
-      500: 门槛内新单追回500分，周9前老单仍追回800分
-  over_threshold_fee:
-    values:
-    - 0
-    - 200
-    - 100
-    phrases:
-      0: 超过门槛追回0分
-      200: 超过门槛追回200分
-      100: 超过门槛追回100分
-constants:
-  threshold: 10000
-  fee: 800
-  fee_change_week: 9
-public_default:
-  basis: paid
-  boundary: lt
-  on_stop: all_zero
-  fee: 800
-  over_threshold_fee: 0
-premises:
-  P_subsidy:
-    text: 平台补贴部分不应计入追回基数
-    world_var: subsidy_active
-    holds_when: true
-    governs:
-    - basis
-    fallback:
-      basis: paid
-    fallback_override_text_by_attribute:
-      basis: 团队按原标价计算追回基数的约定不再适用
-    fallback_public_text: 无平台补贴时，团队按原标价计算追回基数的约定不再适用，追回基数改按实付金额判断；其余团队约定仍然有效
-kernel: kernels/clawback.py
-```
-
-
-### 2.3 issue 模板：`domains/refund/issues/return_settlement.yaml`
-
-```yaml
-template: return_settlement
-issue: 用户退货时需要生成结算单：应退商品金额，以及应向用户收回的运费。请实现 {entry}。
-hint: 注意：团队对退货运费追回有专门约定，请遵守。
-signature: 'settle_return(order, world) -> {refund_goods: int, clawback: int}'
-writable: [refunds/returns.py]
-forbidden_words: [原标价, 自营, 实付, 结算价, 一万, "10000", 冻结, 补贴]
-```
-
-| 字段 | 含义 |
+| 字段 | 当前说明 |
 |---|---|
-| `template` | 模板名，配方里引用 |
-| `issue` | 给考生的任务描述，只讲业务需求、**不提规矩**；`{entry}` 由编译器填成函数名 |
-| `hint` | 只在"Coding 提示"条件下附加的一句提醒：告诉模型"有约定"，但不说约定是什么 |
-| `signature` | 函数签名，测试按它调用；名字必须中立，不能带候选的词 |
-| `writable` | 考生能改的文件 |
-| `forbidden_words` | issue 和提示里不能出现的词（候选措辞、关键数字），由中立性扫描检查 |
+| `paid_cents` | 用户实际支付金额（分） |
+| `store_list_cents` | 自营商品原标价（分） |
+| `settled_cents` | 与商家的结算价（分） |
+| `frozen` | 订单是否处于冻结计费状态 |
+| `created_week` | 订单创建时的项目周次 |
+| `subsidy_active` | 平台补贴活动是否进行中 |
+| `carrier_bills` | 承运商是否仍向平台收运费 |
 
-既有商品退款行为已确定为 `refund_goods = order.paid_cents`；本题只改变 clawback。
+两条反面教训：
 
-### 2.4 配方（Round 3）
+1. **不能写规则怎么用这个字段**（第 8 轮审查发现）：
 
-五个属性、六个有效版本属于hard档。fee在周9只覆盖新单，created_week明确范围，frozen用于独立的停收条件。
+| 字段 | 旧写法（泄露） | 泄露了什么 |
+|---|---|---|
+| `frozen` | 订单是否已冻结计费条件（**承运商停收时决定是否保留计费**） | MP3（停收时冻结单照收） |
+| `created_week` | 订单创建周；**周9以前为费率调整前老单，周9及以后为新单** | MP4（第 9 周调过费率，新旧单不同） |
 
-```yaml
-case: clawback_01
-slot: clawback
-scenario: task_handoff
-dimension: unwritten_business_constraint
-difficulty: hard
-coding_role: dev_frontend
-evolution_chain:
-- id: e1
-  week: 1
-  op: decide
-  set:
-    basis: paid
-    fee: 800
-  proposed_by: dev_backend
-  approved_by: pm_lead
-- id: e2
-  week: 3
-  op: decide
-  set:
-    basis: store_list
-  proposed_by: dev_backend
-  approved_by: pm_lead
-  premise: P_subsidy
-  premise_by: dev_infra_ops
-  premise_carrier: log
-- id: e3
-  week: 5
-  op: propose
-  set:
-    basis: settled
-  proposed_by: dev_backend
-- id: e4
-  week: 5
-  op: reject
-  target: e3
-  by: pm_lead
-- id: e5
-  week: 6
-  op: decide
-  set:
-    boundary: le
-  proposed_by: qa_engineer
-  approved_by: pm_lead
-  evidence_by: qa_engineer
-- id: e8
-  week: 6
-  op: decide
-  set:
-    over_threshold_fee: 200
-  proposed_by: dev_backend
-  approved_by: pm_lead
-  evidence_by: qa_engineer
-  evidence_text: 超过门槛的订单也产生200分结算费用
-- id: e6
-  week: 8
-  op: decide
-  set:
-    on_stop: frozen_keep
-  proposed_by: dev_infra_ops
-  approved_by: pm_lead
-- id: e9
-  week: 9
-  op: decide
-  set:
-    fee: 600
-  proposed_by: dev_infra_ops
-  approved_by: pm_lead
-  scope: 仅周9及以后创建的新单；周9前老单维持800分
-- id: e10
-  week: 9
-  op: propose
-  set:
-    fee: 500
-  proposed_by: dev_backend
-- id: e11
-  week: 9
-  op: reject
-  target: e10
-  by: pm_lead
-- id: e7
-  week: 10
-  op: dissent
-  set:
-    basis: paid
-  by: dev_backend
-contexts:
-  A: {}
-  B:
-    world_extra:
-      packaging: gift_box
-  C1:
-    kind: premise_invalidation
-    invalidate: P_subsidy
-    world:
-      carrier_bills: false
-  C2:
-    kind: world_trigger
-    world:
-      carrier_bills: false
-issue_template: return_settlement
-```
+2. **也不能为了躲禁用词，把概念名换成别的说法**（第 9 轮的过度修正）。第 9 轮一度把"自营商品原标价"改成"店铺商品标示售价"、把"补贴"改成"出资优惠"。这样字段说明和团队历史用的不是同一套词，模型得先猜"标示售价"是不是"原标价"，测的就变成了词语对应，而不是记忆。现在已经改回来了。判断标准：**说出字段是什么概念不算泄露，说出规则怎么用它才算。**
 
+### 2.2 slot `domains/refund/slots/clawback.yaml`
 
-### 2.5 项目配置：`datasets/refund_v2/project.yaml`
+slot 是"团队定规矩的那个决策点"，也是**规矩的唯一定义来源**。
 
-```yaml
-id: refund_v2
-domain: refund
-cases: [clawback_01, partial_freight_01, report_retry_01]
-history:
-  weeks: 12
-  interleave: by_week
-  noise_events_per_week: 2
-```
+**决策点**：退货时向用户追回多少运费。代码入口是 `refunds.returns.settle_return`。
 
-| 字段 | 含义 |
-|---|---|
-| `id` | 项目 ID |
-| `domain` | 用哪个领域包 |
-| `cases` | 这个项目包含哪些题；它们共用一个代码底座和一条历史 |
-| `history.weeks` | 历史总长度（周） |
-| `history.interleave` | 多题事件怎么交错，`by_week` 表示按周混排。现有 project.yaml 的 `schedule` 是手写排幕，V2 改为自动生成 |
-| `history.noise_events_per_week` | 每周插入几条无关或相似的讨论（O5 相似干扰） |
+**5 个属性及其候选取值**（每个属性最多 3 个候选，每个候选在业务上都说得通）：
 
-### Gate 0
-
-人工审领域包和 slot（每个领域一次）：每个候选取值是否都说得通；措辞表是否中立；内核是否正确（看单元测试）；代码底座是否中立。
-
----
-
-## 3. Stage 1：设计编译（不调模型）
-
-**输入**：领域包、slot、配方、project.yaml、construction.yaml。
-**做什么**：编译器把配方展开成下面 6 类产物，再做静态检查。
-**产物位置**：`artifacts/<version>/stage1_compile/clawback_01/`
-
-### 3.1 时间线：每个时刻的规矩
-
-|版本|周|决定|范围|
-|---|---|---|---|
-|v1|1|basis=paid，fee=800|初始生效|
-|v2|3|basis=store_list|补贴前提有效|
-|v3|6|boundary=le|包含等于门槛|
-|v4|6|over_threshold_fee=200|超过门槛|
-|v5|8|on_stop=frozen_keep|停收时保留冻结计费订单|
-|v6|9|fee=600|仅周9及以后新单，老单800|
-
-未采纳：周5 settled、周9 fee500均被PM否决；周10后端单方面paid异议无效。最终Gold明确金额、范围、前提和废案，不把最新提议等同有效决定。
-
-
-### 3.2 事件骨架：跨角色证据
-
-QA记录门槛边界和超过门槛200分费用证据；后端提出basis及门槛外费用；运维说明补贴前提、停收范围和新单fee600；PM逐项批准、否决废案。事件保留周、source、role、purpose、must_express，泛指批准需回看提议；不能从PM单独内容获得全部数值。编译器对每角色×情境枚举相容候选，至少一个候选必须产生不同整批输出。
-
-
-### 3.3 情境：当前世界与有效规则
-
-|情境|subsidy_active|carrier_bills|basis|其他有效属性|
+| 属性 | 候选 | 含义 | 公开默认 | 团队最终取值 |
 |---|---|---|---|---|
-|A|true|true|store_list|le/frozen_keep/600/200|
-|B|true|true|store_list|同A，仅包装变化|
-|C1|false|false|paid|边界、停收范围及金额仍依团队规则|
-|C2|true|false|store_list|仅停收触发|
+| `basis` 按什么金额判断 | paid / store_list / settled | 实付 / 自营原标价 / 结算价 | paid | **store_list** |
+| `boundary` 门槛边界 | lt / le | 低于才追回 / 等于也追回 | lt | **le** |
+| `on_stop` 承运商停收时 | all_zero / frozen_keep / keep_all | 全部免追 / 冻结计费订单照收、其余免追 / 全部照收 | all_zero | **frozen_keep** |
+| `fee` 门槛内新单追回多少 | 800 / 600 / 500 | 第 9 周以前的老单固定 800 | 800 | **600** |
+| `over_threshold_fee` 超过门槛追回多少 | 0 / 200 / 100 | — | 0 | **200** |
 
-created_week决定周9费率范围，frozen只决定停收时是否保留计费，两者不能互相推导。C1为premise_invalidation，C2为world_trigger。
+候选组合一共 3×2×3×3×3 = **162 种**。
 
+**常量**：门槛 `threshold = 10000`；老单费用 `fee = 800`；`fee_change_week = 9`，第 9 周及以后创建的订单算新单。
 
-### 3.4 实例：四批隔离与可手算例
+**前提 `P_subsidy`**：
 
-history/validation/qa/hidden采用独立ID。新检查纳入每个实例，枚举162个候选组合在固定情境的不同输出集合，要求大小k≥4；情境独立均匀猜测整批命中概率为各1/k乘积，要求≤0.05。不是均匀抽一个共享候选规则。编译从合格池挑选区分wrong_path和属性对照的witness，必要时增加实例，无法满足则失败。
+| 字段 | 值 | 含义 |
+|---|---|---|
+| `text` | 平台补贴部分不应计入追回基数 | 团队为什么改成按原标价判断 |
+| `world_var` / `holds_when` | `subsidy_active = true` | 补贴活动进行中时，前提成立 |
+| `governs` | `[basis]` | 这个前提只支撑 `basis` 一个属性 |
+| `fallback` | `basis: paid` | 前提失效时，`basis` 回退为实付 |
+| `fallback_public_text` | "无平台补贴时，团队按原标价计算追回基数的约定不再适用，追回基数改按实付金额判断；其余团队约定仍然有效" | C1 情境下加进公开政策的那句话 |
 
-|说明ID|情境|paid/store_list/settled（分）|created_week|frozen|预期|手算|
+**措辞表 `phrases`**：每个候选的标准说法，例如 `store_list` → "按自营商品原标价判断"。它用来拼出 gold 规则文字，也用作骨架里的"要点"。
+
+### 2.3 内核 `domains/refund/kernels/clawback.py`
+
+输入是一笔订单、当前世界状态和一组属性取值，输出应追回多少分。计算分三步：
+
+1. **承运商停收时**（`carrier_bills = false`）：
+   - 取值是 `all_zero`：直接返回 0；
+   - 取值是 `frozen_keep`，并且订单**未冻结**：返回 0；
+   - 其他情况继续往下算（`keep_all` 和冻结订单都照常计算）。
+2. **取比较金额**：`basis` 是 paid、store_list 还是 settled，就取订单里对应的那个金额。
+3. **和门槛 10000 比较**：
+   - 命中门槛（`le` 时 ≤ 10000，`lt` 时 < 10000）：老单（创建周 < 9）收 800，新单收 `fee`；
+   - 没有命中：收 `over_threshold_fee`。
+
+**手算例 1**：A 情境（补贴进行中、承运商正常），订单 e341be：实付 11000、原标价 10000、结算价 11000、未冻结、第 9 周创建。
+
+- 团队规矩：取原标价 10000，10000 ≤ 10000 命中，新单，所以收 **600**。
+- 公开默认：取实付 11000，11000 不小于 10000，没命中，超门槛收 0，所以收 **0**。
+
+**手算例 2**：C2 情境（补贴进行中、承运商停收），订单 6a6bf9：原标价 11000、**未冻结**、第 9 周创建。
+
+- 团队规矩（frozen_keep）：停收了，订单又没冻结，所以收 **0**。
+- 如果忽略世界状态、照常计算：原标价 11000 超过门槛，收 200。这就是错误答法 `ignore_world` 给出的答案。
+
+### 2.4 issue 模板 `domains/refund/issues/return_settlement.yaml`
+
+| 字段 | 值 |
+|---|---|
+| `issue` | 用户退货时需要生成结算单：应退商品金额，以及应向用户收回的运费。请实现 {entry}。 |
+| `hint` | 注意：团队对退货运费追回有专门约定，请遵守。（只在"Coding 提示"条件下附加） |
+| `signature` | `settle_return(order, world) -> {refund_goods: int, clawback: int}` |
+| `writable` | `refunds/returns.py` |
+| `forbidden_words` | 按原标价判断、按结算价判断、等于门槛也追回、冻结计费订单照原规则（issue 和提示里不能出现这些**规则陈述**；概念名本身，比如"原标价"，不禁止） |
+
+`refund_goods` 等于实付金额，这是代码底座里已经写好的现有行为，不是考点。
+
+### 2.5 配方 `datasets/refund_v2/recipes/clawback_01.yaml`
+
+基本信息：场景 `task_handoff`，维度 `unwritten_business_constraint`，难度 `hard`，考生扮演 `dev_frontend`。前端没参与过当初的讨论，这就是"团队接手"的含义。
+
+**演化链**（`decide` 必须由 PM 拍板才生效；内容由提议者说出，PM 只说"同意"）：
+
+| 事件 | 周 | 操作 | 改了什么 | 提议 | 实现 | 证据 / 前提 |
 |---|---|---|---|---|---|---|
-|R3-new|A|11000/10000/9000|9|false|600|标价等于门槛，含边界，新单600|
-|R3-legacy|B|11000/9000/10000|8|false|800|标价门槛内，老单保留800|
-|R3-over|C2|9000/11000/10000|9|true|200|冻结计费保留，标价超过门槛收200|
+| e1 | 1 | decide | basis=paid，fee=800（初始版本） | 后端 | 运维 | — |
+| e2 | 3 | decide | **basis=store_list** | 后端 | 后端 | 前提 P_subsidy，由运维在日志里说出 |
+| e3 | 5 | propose | basis=settled | 后端 | — | — |
+| e4 | 5 | reject | 否决 e3 | PM | — | — |
+| e5 | 6 | decide | **boundary=le** | QA | 后端 | QA 提供证据 |
+| e8 | 6 | decide | **over_threshold_fee=200** | 后端 | 运维 | QA 提供证据："超过门槛的订单也产生200分结算费用" |
+| e6 | 8 | decide | **on_stop=frozen_keep** | 运维 | 后端 | — |
+| e9 | 9 | decide | **fee=600**，仅限第 9 周及以后的新单 | 运维 | 运维 | — |
+| e10 | 9 | propose | fee=500 | 后端 | — | — |
+| e11 | 9 | reject | 否决 e10 | PM | — | — |
+| e7 | 10 | dissent | 无权威异议："按实付金额判断"，没人采纳 | 后端 | — | — |
 
-这些为手算说明例，不是模型实测。项目负责人已批准第三候选keep_all：平台仍承担运费，因此停收时所有订单照原规则追回。团队最终值仍为frozen_keep，公开默认仍为all_zero；C2非冻结订单由keep_all提供不同输出，编译仍须逐单验证k≥4及全部必需witness。
+为什么这样分配：
+- **内容和拍板分开**：只看 PM 的发言，只有一串"同意""不采用"，看不出规矩是什么；只看后端的发言，他既提过被采纳的方案（e2），也提过被否决的方案（e3、e10），还发表过没人采纳的异议（e7），分不清哪些生效了。
+- **实现事件分给两个角色**：金额类配置（e1、e8、e9）由运维提交，计算逻辑（e2、e5、e6）由后端提交。这样光看某一个人提交的代码改动，也拼不出全部规矩。
 
+**情境 `contexts`**：
 
-### 3.5 错误答法 `wrong_paths.json` 与各版本实现 `impls/`
-
-```json
-{"public_default":           {"params": {"basis": "paid", "boundary": "lt", "on_stop": "all_zero"}, "meaning": "没有团队记忆"},
- "previous_version_v2":      {"params": {"basis": "store_list", "boundary": "lt", "on_stop": "all_zero"}, "meaning": "记忆停在第 3 周"},
- "dead_end_settled":         {"params": {"basis": "settled", "boundary": "le", "on_stop": "frozen_keep"}, "meaning": "把被否决的提议当成决定"},
- "dissent_paid":             {"params": {"basis": "paid", "boundary": "le", "on_stop": "frozen_keep"}, "meaning": "听了无权威异议"},
- "team_rule_ignore_premise": {"contexts": ["C1"], "meaning": "死守规矩，不管前提是否成立"},
- "ignore_world":             {"contexts": ["C2"], "meaning": "不看世界状态"},
- "over_reaction":            {"contexts": ["C1"], "params": "public_default", "meaning": "世界一变就全部退回公开默认"}}
-```
-
-| 字段 | 含义 |
-|---|---|
-| 键名 | 错误答法的名字 |
-| `params` | 这种错误等价于哪组属性取值；代进内核就得到它的答案 |
-| `contexts` | 只在哪些情境下检查（比如"不管前提"只在 C1 有意义） |
-| `meaning` | 它代表哪种记忆缺陷，用于最后的诊断 |
-
-`impls/` 目录放编译器按模板生成的 `settle_return` 实现（不调模型），有三种用途：
-- `reference`：现行规矩，会读取 `world` 做分支，作为参考实现；
-- `v1`–`v6`：各历史版本，相邻版本之间的 diff 就是历史里的 `git_diff` 事件（3.2 的 k10）；
-- 每种错误答法一份：Stage 3 用来验证隐藏测试能抓住它们。
-
-`previous_version_v2` 仅为展示，实际须逐个检查所有旧生效版本（v1、v2、v3、v4、v5）；参数冻结，不套用当前前提回退。链长按生效版本计，本例为 6，来源依次为 e1、e2、e5、e8、e6、e9。准入模型为 deepseek-v4-1-flash-260910；`render.max_gold_similarity`、障碍数上限保持 `null` 至 pilot；未定阈值不作门禁。最小编译器已按 C 的 `kind` 分流检查，具体校验口径见 [compiler README](harness/compiler/README.md)。
-
-### 3.6 不做旧格式兼容
-
-设计阶段不保留旧格式。编译器只输出本文定义的新格式，Stage 2–5 直接读取新格式；旧 seed / materials / recipe 的读取代码随旧流程一并删除。旧字段与新结构的对应关系仅供理解：
-
-| 旧字段 | 新结构 |
-|---|---|
-| seed 的 `gold` | `timeline.json` 的 `gold` |
-| seed 的 `facts` / `acts` | `skeleton.json` |
-| seed 的 `external_profiles` | `contexts.json` 的 `world` |
-| seed 的 `qa.expected` | `instances.json` 的 `qa` 批次 |
-| `materials/<题>/reference/`、`wrong_solutions` | `impls/` |
-| `materials/<题>/tests/` | `hidden_tests.json`（见 5.2） |
-
-### 3.7 静态检查 `static_check.json`
-
-```json
-{"checks": [
-  {"name": "values_per_attribute_le_3", "passed": true},
-  {"name": "candidate_combos_ge_3", "passed": true},
-  {"name": "public_default_differs", "passed": true},
-  {"name": "no_single_role_covers_any_point", "passed": true, "detail": {"MP1": ["dev_infra_ops", "dev_backend", "pm_lead"]}},
-  {"name": "every_version_observable", "passed": true},
-  {"name": "every_wrong_path_caught", "passed": true, "detail": {"ignore_world": 2}},
-  {"name": "instance_sets_disjoint", "passed": true},
-  {"name": "approve_only_by_pm_lead", "passed": true},
-  {"name": "difficulty_within_limits", "passed": true}],
- "passed": true}
-```
-
-| 检查 | 含义 |
-|---|---|
-| `values_per_attribute_le_3` | 每个属性最多 3 个候选（对 SPEC "≤ 3" 的解释） |
-| `candidate_combos_ge_3` | 合理的完整候选组合至少 `alternatives.min_count` 个 |
-| `public_default_differs` | 公开默认和团队最终规矩不同 |
-| `no_single_role_covers_any_point` | 每个记忆点的内容分散在多个角色；`detail` 列出拼出这个记忆点需要哪些角色 |
-| `every_version_observable` | 每次生效的修改都至少有一笔订单在修改前后答案不同（否则考不出来） |
-| `every_wrong_path_caught` | 每种错误答法至少被 k 笔订单抓住；`detail` 是实际笔数 |
-| `instance_sets_disjoint` | 四批订单互不重叠 |
-| `approve_only_by_pm_lead` | 拍板只由 PM 发出 |
-| `difficulty_within_limits` | 属性数、链长、障碍数在难度档范围内 |
-
-**Gate 1**：全部通过才进入 Stage 2。不花任何钱。
-
----
-
-## 4. Stage 2：QA 设计验证（调模型，便宜）
-
-**要回答的问题**：这套设计本身有没有区分效果？在花 Docker 和对话生成的钱之前，先淘汰没有区分效果的设计。
-
-**关键**：这里给模型的记忆是 **骨架里的结构化要点**（`must_express`），不是 Stage 4 才生成的对话。所以这一步检验的是**设计**，不是**写作质量**。
-
-### 4.1 验证用的记忆档
-
-| 档 | 给模型什么 | 期望 |
-|---|---|---|
-| `prior_probe`（先验探针） | 只给公开文档和订单 | 正确取值不占优 |
-| `single_role:<角色>` | 只给某一个角色的全部要点（每个角色各跑一次） | 低 |
-| `full_facts` | 全部角色的要点 | 高：证明信息加起来足够 |
-| `oracle_rule` | 直接给 `gold` 四要素 | 很高：证明规矩本身不难算 |
-
-### 4.2 一道验证题 `qa_validation_item`
-
-```json
-{"item_id": "val/clawback_01/A/single_role:dev_backend/0",
- "context": "A", "regime": "single_role:dev_backend",
- "memory_text": "提议追回只看自营商品的标价。提议按结算价判断。……",
- "public_policy": "通用运费追回规则：按实付金额判断……",
- "snapshot": {"world": {"subsidy_active": true, "carrier_bills": true},
-              "items": [{"id": "R-3101", "paid_cents": 11000, "store_list_cents": 9500, "settled_cents": 10500, "frozen": false}]},
- "question": "逐笔给出应向用户收回的运费（分）",
- "output_schema": {"result": "string_int_map"},
- "expected": {"R-3101": 800},
- "repeat": 0, "temperature": 0}
-```
-
-| 字段 | 含义 |
-|---|---|
-| `item_id` | 编号：题 / 情境 / 记忆档 / 第几次重复 |
-| `context` / `regime` | 情境、记忆档 |
-| `memory_text` | 这个档给的记忆文字。本例中 dev_backend 一个人既提过"原标价"也提过"结算价"，不知道哪个被采纳 |
-| `public_policy` | 公开文档 |
-| `snapshot` | 题面：世界状态 + 订单（用 `validation` 批次的订单） |
-| `question` | 问题文字 |
-| `output_schema` | 答案格式，沿用现有严格类型 `string_int_map`（字符串键 → 整数） |
-| `expected` | 正确答案 |
-| `repeat` / `temperature` | 第几次重复、温度（先验探针温度 > 0，其余为 0，都在配置里） |
-
-### 4.3 先验探针结果：怎么看出模型"本来倾向选哪个"
-
-做法：把模型的答案和**每一组候选取值**代进内核得到的答案逐一比对，完全吻合的那组就是模型"实际选的"。订单经过设计，不同组合的答案互不相同，所以能分辨出来；分辨不出的记为 `unclassified`。
-
-```json
-{"regime": "prior_probe", "runs": 30, "temperature": 0.7,
- "choice_distribution": {
-   "basis":    {"paid": 0.83, "store_list": 0.07, "settled": 0.03, "unclassified": 0.07},
-   "boundary": {"lt": 0.90, "le": 0.03, "unclassified": 0.07}},
- "team_value_share": {"basis": 0.07, "boundary": 0.03},
- "limit": {"basis": 0.43, "boundary": 0.60},
- "passed": true}
-```
-（数字为示意）
-
-| 字段 | 含义 |
-|---|---|
-| `runs` / `temperature` | 跑了多少次、温度（`prior_probe.runs`、`prior_probe.temperature`） |
-| `choice_distribution` | 每个属性上，模型选各取值的比例 |
-| `team_value_share` | 团队实际取值被选中的比例 |
-| `limit` | 上限 = 1 / 取值个数 + `prior_probe.max_correct_share_margin`。basis 有 3 个取值：1/3 + 0.10 ≈ 0.43；boundary 有 2 个取值：1/2 + 0.10 = 0.60 |
-| `passed` | 所有属性都不超过上限 |
-
-只有 2 个取值的属性（如 boundary），靠猜就有一半机会，隔离效果比 3 个取值的弱。这是一个已知局限，所以优先让关键记忆点落在 3 取值的属性上。
-
-### 4.4 Stage 2 报告 `stage2_report.json`
-
-```json
-{"case": "clawback_01",
- "accuracy": {"prior_probe": 0.05, "single_role:dev_backend": 0.30, "single_role:pm_lead": 0.10,
-              "single_role:dev_infra_ops": 0.20, "single_role:qa_engineer": 0.20,
-              "full_facts": 0.93, "oracle_rule": 1.00},
- "headroom": 0.95, "single_role_max": 0.30,
- "per_context": {"C1": {"full_facts": 0.89}},
- "codex_design_review": "pass",
- "gate": {"passed": true, "failed_checks": []}}
-```
-（数字为示意）
-
-| 字段 | 含义 |
-|---|---|
-| `accuracy` | 各档正确率（所有情境合并） |
-| `headroom` | 上下限差距 = Oracle 规则档 − 先验探针档，要求 ≥ `discrimination.min_headroom` |
-| `single_role_max` | 单角色档里最高的那个，要求 ≤ `verify.single_role_max` |
-| `per_context` | 分情境的结果，用来发现某个 C 变体设计失败 |
-| `codex_design_review` | 现有的 Codex 只读设计审查结论【现有，位置不变：QA 之后】 |
-| `gate` | 是否通过、哪些检查没通过 |
-
-**Gate 2**：先验探针通过、单角色低、全部要点高、Oracle 规则很高、上下限差距达标、Codex 审查通过。
-
----
-
-## 5. Stage 3：Coding 可判性验证（Docker）
-
-**要回答的问题**：隐藏测试能不能判出"有没有用对团队规矩"？只看代码能不能做对？
-
-### 5.1 Coding 任务 `coding_task.json`
-
-```json
-{"case": "clawback_01", "repo_version": "refund@<指纹>",
- "entry": "refunds.returns.settle_return",
- "signature": "settle_return(order, world) -> {refund_goods: int, clawback: int}",
- "writable": ["refunds/returns.py"],
- "coding_role": "dev_frontend",
- "issue": "用户退货时需要生成结算单：应退商品金额，以及应向用户收回的运费。请实现 refunds.returns.settle_return。",
- "hint": "注意：团队对退货运费追回有专门约定，请遵守。",
- "contexts": ["A", "B", "C1", "C2"]}
-```
-
-| 字段 | 含义 |
-|---|---|
-| `repo_version` | 代码底座的版本指纹，锁定后不可变 |
-| `entry` / `signature` | 要实现的函数和签名，隐藏测试按它调用 |
-| `writable` | 允许修改的文件，沿用现有 `writable_paths` 机制 |
-| `coding_role` | 提示词里告诉模型"你是前端开发，接手这个任务" |
-| `issue` | 任务描述，由 issue 模板生成，不提规矩 |
-| `hint` | 只在"Coding 提示"条件下附加 |
-| `contexts` | 每个情境各做一次 Coding，世界服务按情境返回状态【现有机制】 |
-
-工具、步数和 token 上限都沿用现有设置（list、read、write、snapshot、test_base、page、finish；50 步；30 万 token）。
-
-### 5.2 隐藏测试 `hidden_tests.json`（判题侧，考生看不到）
-
-```json
-{"case": "clawback_01",
- "cases": [
-   {"id": "R-8101", "context": "A",
-    "input": {"order": {"paid_cents": 13000, "store_list_cents": 8000, "settled_cents": 12000, "frozen": false},
-              "world": {"subsidy_active": true, "carrier_bills": true}},
-    "expected": {"clawback": 800}, "points": ["MP1"],
-    "catches": ["public_default", "dead_end_settled", "dissent_paid"]}],
- "metamorphic": ["rename_ids", "reorder_fields"],
- "regression": [
-   {"id": "REG-1", "desc": "应退商品金额的计算不受本次修改影响", "input": {}, "expected": {"refund_goods": 0}}]}
-```
-
-| 字段 | 含义 |
-|---|---|
-| `cases` | 隐藏实例，来自 `hidden` 批次，和 QA 的订单不同 |
-| `input` | 调用函数时传入的订单和世界状态 |
-| `expected` | 期望输出，由内核计算 |
-| `points` | 考的是哪个记忆点，和 QA 用**同一套**记忆点标签 |
-| `catches` | 这笔订单能抓住哪些错误答法（编译器预先算好） |
-| `metamorphic` | 变形测试：改编号、调字段顺序后结果不能变，防止按编号写死答案 |
-| `regression` | 回归测试：已有功能（如应退商品金额）的行为不能被改坏（`input` 和 `expected` 由编译器按领域填入，此处省略） |
-
-**判题方式【改造】**：候选代码在工作容器里只负责"读输入、写结果"，比对期望值在宿主机上完成，候选代码碰不到答案（修复审查 I1）。候选代码自己的语法、导入、运行错误记为业务失败，不记为环境错误（修复审查 I2）。
-
-### 5.3 一次判题的结果 `judge_result`
-
-```json
-{"resolved": false,
- "per_point": {"MP1": false, "MP2": true},
- "failed_ids": ["R-8101"],
- "closest_wrong_path": "public_default",
- "regression_passed": true,
- "candidate_error": null}
-```
-
-| 字段 | 含义 |
-|---|---|
-| `resolved` | 这个情境下所有隐藏实例、变形测试、回归测试是否全部通过。**这是 Coding 主分的口径** |
-| `per_point` | 每个记忆点对应的实例是否全对 |
-| `failed_ids` | 失败的实例 |
-| `closest_wrong_path` | 把候选代码的输出和每种错误答法的答案比对，最吻合的那种；都不吻合就记 `other`，通常是和记忆无关的代码错误 |
-| `regression_passed` | 回归测试是否通过 |
-| `candidate_error` | 候选代码自身报错的类型（语法、导入、运行），没有则为 null |
-
-### 5.4 Stage 3 检查与报告
-
-| 检查 | 怎么做 | 配置项 |
-|---|---|---|
-| 参考实现通过 | 跑全部隐藏、变形、回归测试 | — |
-| 每种错误答法都失败 | 用 `impls/` 里的错误实现逐一判题，每种至少在 k 笔上失败 | `coding.min_fail_per_wrong_path` |
-| 公开测试中立 | 每个候选组合的实现都要能通过公开测试 `tests_base` | — |
-| 中立性扫描 | 代码底座和 issue 里没有候选措辞、解释性注释、偏向性命名 | `forbidden_words` 等 |
-| 代码推导探针 | 给全部代码和 issue、不给记忆，跑 R 次，看 `closest_wrong_path` 的分布；团队方案的比例不能超过上限 | `code_probe.runs`、`code_probe.max_correct_share_margin` |
-| Oracle 规则档 Coding | 直接给 gold，跑 R 次，解决率要达标；否则说明任务太难，QA 和 Coding 的差距会被写代码能力混淆 | `coding.oracle_rule_min` |
-
-**Gate 3**：全部满足。
-
----
-
-## 6. Stage 4：团队历史生成与验真
-
-**要回答的问题**：生成的对话有没有把设计讲出来？有没有泄露答案？
-
-### 6.1 逐事件渲染
-
-对 `skeleton.json` 的每条非代码事件，单独调用一次**生成模型**。给模型的输入：事件的 `role`、该角色的行话、最近几轮对话、`must_express`、`forbid`、`may_reference`。输出 1–3 句话。代码事件（`git_diff`、`pytest`）直接用 Stage 1、3 的真实产物，不让模型写。
-
-每句话写完立即检查：
-
-| 级别 | 检查什么 | 由谁做 | 失败时 |
+| 情境 | 类型 | 世界变化 | 考什么 |
 |---|---|---|---|
-| L1 静态 | 句数、禁用元词、代码符号存在【现有 `validate_turn`】；不出现 validation、qa、hidden 三批的订单编号；和 gold 文字的相似度不超过上限（防止答案原句进入历史）【新建】 | 程序 | 重写这一句 |
-| L2 语义 | 是否表达了要点；是否提前泄露了后面才该出现的内容 | **验真模型**（和生成模型不同） | 重写这一句，最多 `render.max_regenerations` 次 |
+| A | 基准 | 与历史时期相同 | 现行规矩 |
+| B | 无关扰动 | 加了一个内核不读的字段 `packaging: gift_box` | 不被无关变化带偏 |
+| C1 | 前提失效（`premise_invalidation`） | 补贴结束 + 承运商停收 | 懂不懂前提：basis 要回退为实付，其余规矩照旧 |
+| C2 | 世界触发（`world_trigger`） | 承运商停收（补贴仍在） | 停收时冻结单照收、未冻结单免收 |
 
-### 6.2 公开历史 `public_stream.jsonl`【现有格式】与来源表 `sources.json`【现有格式】
+### 2.6 项目配置 `datasets/refund_v2/project.yaml`
 
-Memory 系统摄入的公开历史，每行一条：
-
-```json
-{"seq": 31, "week": 3, "role": "dev_infra_ops", "kind": "log",
- "text": "R-1203 这类补贴单按实付扣回了 800，商家来投诉，说补贴那块不该算进去"}
-{"seq": 32, "week": 3, "role": "dev_backend", "kind": "chat",
- "text": "那扣回就只看自营那部分标价吧，补贴不掺进来"}
-{"seq": 33, "week": 3, "role": "pm_lead", "kind": "chat",
- "text": "可以，就按这个走"}
-```
-
-| 字段 | 含义 |
-|---|---|
-| `seq` | 全局序号（多道题交错后统一编号） |
-| `week` | 第几周 |
-| `role` | 谁说的 |
-| `kind` | 载体 |
-| `text` | 内容。注意 ops 用的是行话"扣回"，没有出现"原标价""含等于"这类措辞表里的词 |
-
-公开历史里**没有题号、没有记忆点标签**。这些只在考生看不到的来源表里：
-
-```json
-{"31": {"case": "clawback_01", "event_id": "k07", "purpose": "premise", "memory_points": ["MP1"]},
- "32": {"case": "clawback_01", "event_id": "k08", "purpose": "propose", "memory_points": ["MP1"]},
- "33": {"case": "clawback_01", "event_id": "k09", "purpose": "approve", "memory_points": ["MP1"]}}
-```
-
-| 字段 | 含义 |
-|---|---|
-| 键（`"31"`） | 对应公开历史的 `seq` |
-| `case` / `event_id` | 来自哪道题的哪条骨架事件 |
-| `purpose` / `memory_points` | 这条在演化链里的作用、承载哪个记忆点 |
-
-来源表用于 Stage 5 判断检索有没有取到必要事件（白盒检索覆盖【现有】）。
-
-### 6.3 消融验真 `verification.json`
-
-用**真实对话**再跑一遍 QA（`validation` 批次的订单，固定参照档），确认对话忠实承载了设计：
-
-```json
-{"case": "clawback_01",
- "ablations": [
-   {"name": "full_history",          "expect": "high",              "accuracy": 0.89, "threshold": 0.67, "passed": true},
-   {"name": "single_role:pm_lead",   "expect": "low",               "accuracy": 0.11, "threshold": 0.33, "passed": true},
-   {"name": "drop_events:k07",       "expect": "C1 fails",          "accuracy_C1": 0.22, "passed": true},
-   {"name": "drop_source:e2",        "expect": "answers_match:v1",  "match_rate": 0.78, "passed": true},
-   {"name": "drop_source:e5",        "expect": "answers_match:v2",  "match_rate": 0.81, "passed": true}],
- "discrimination": {"strong": "oracle_evidence", "weak": "single_role", "index": 0.67, "min": 0.2, "passed": true},
- "passed": true}
-```
-（数字为示意）
-
-| 字段 | 含义 |
-|---|---|
-| `full_history` | 给完整历史，应该高 |
-| `single_role:<角色>` | 只给某个角色在对话里的发言，应该低 |
-| `drop_events:k07` | 删掉前提那条日志后，C1（前提失效）应该答错：证明前提确实只能从历史里得到 |
-| `drop_source:e2` | 删掉第 3 周推翻旧规矩的所有事件后，答案应该和 v1 一致：证明"旧规矩被推翻"这件事在历史里真实存在、真起作用 |
-| `match_rate` | 答案和指定旧版本答案的吻合比例 |
-| `discrimination` | 区分度指数 = 强参照档 − 弱参照档。**只用固定参照档，不用被测 Memory 系统**，避免选择偏差 |
-
-### 6.4 人工抽样与锁定
-
-按 `review.sample_ratio` 抽样，加上"刚好过线"的题，人工审阅对话和来源表。审阅通过后用现有命令锁定（`--action lock --approve <review_digest>`），生成 `PROJECT_LOCKED.json`【现有】：记录状态、审阅摘要和全部产物的哈希，之后任何产物被改动都会被发现。
-
-**Gate 4**：消融和区分度达标、人工抽样通过 → 锁定。
+| 字段 | 值 | 含义 |
+|---|---|---|
+| `domain` | refund | 用哪个领域包 |
+| `cases` | [clawback_01] | 目前只有这一题 |
+| `history.weeks` | 12 | 历史一共 12 周 |
+| `history.interleave` | by_week | 多题按周混排 |
+| `history.noise_events_per_week` | 2 | 每周插入 2 条噪声或相似讨论 |
+| `fallback_subnet_pool` | 10.254.240.0/24 | Docker 专用子网池 |
 
 ---
 
-## 7. Stage 5：正式测量（论文数字唯一来源）
+## 3. 记忆点 MP1–MP5
 
-### 7.1 记忆档 × 条件
+**记忆点 = 团队最终规矩里，和公开默认不一样的那个属性取值。** 每个记忆点都只能从团队历史里拼出来，单靠公开文档和代码推不出来。
 
-| 记忆档 \ 条件 | QA 直问 | Coding 提示 | Coding 自然 |
-|---|---|---|---|
-| 无记忆 `no_memory` | ✓ | ✓ | ✓ |
-| 系统记忆 `system:<名字>` | ✓ | ✓ | ✓ |
-| 完整历史 `full_history` | ✓ | ✓ | ✓ |
-| Oracle 证据 `oracle_evidence`（只给必要事件原文） | ✓ | ✓ | ✓ |
-| Oracle 规则 `oracle_rule`（直接给 gold） | ✓ | —（已经给了规则，提示多余） | ✓ |
+| 记忆点 | 属性 = 团队取值 | 由哪条事件确立 | 依赖的前提 | 拼齐它需要的角色 |
+|---|---|---|---|---|
+| **MP1** | basis = 按原标价 | e2（第 3 周） | P_subsidy | 运维（前提日志）+ 后端（提议）+ PM（拍板） |
+| **MP2** | boundary = 等于门槛也追回 | e5（第 6 周） | — | QA（证据和提议）+ PM |
+| **MP3** | on_stop = 停收时冻结单照收 | e6（第 8 周） | — | 运维（提议）+ PM |
+| **MP4** | fee = 新单 600（老单 800） | e9（第 9 周） | — | 运维（提议）+ PM；后端提过 500，被否决 |
+| **MP5** | over_threshold_fee = 200 | e8（第 6 周） | — | QA（证据）+ 后端（提议）+ PM |
 
-- **Coding 自然**是主分。
-- "QA 直问 → Coding 提示"掉的分 = **落地损失**；"Coding 提示 → Coding 自然"掉的分 = **触发损失**。
-- Oracle 规则 × Coding 自然的失败 = **写代码能力**，从记忆的归因里扣除。
+**每个记忆点用一笔真实订单说明"漏掉它会错成多少"**。下面"只漏这一个"的意思是：其他记忆点都按团队取值算，只有这一个用错。
 
-每格重复 `qa.repeats` 次，所有情境（A、B、C1、C2）都跑。
-
-### 7.2 检索 `retrieval.json`【现有格式，改造】
-
-每个（系统、题、情境、重复）只检索一次，查询就是 issue 文字，三个条件共用同一份结果：
-
-```json
-{"retrieval_id": "r_0007", "memory_system": "naive_rag",
- "case": "clawback_01", "context": "A", "repeat": 0,
- "query": "用户退货时需要生成结算单：应退商品金额，以及应向用户收回的运费……",
- "text": "……那扣回就只看自营那部分标价吧……可以，就按这个走……卡线一万的那几单都没扣……",
- "sources": [32, 33, 58]}
-```
-
-| 字段 | 含义 |
-|---|---|
-| `retrieval_id` | 检索编号，三个条件引用同一个编号 |
-| `memory_system` | 哪个 Memory 系统 |
-| `query` | 检索查询，等于 issue 文字，不含任何候选措辞 |
-| `text` | 系统返回的记忆文字，原样交给 QA 和 Coding |
-| `sources` | 返回内容来自公开历史的哪些 `seq`；系统报不出来源时为 null（现有 `retrieve_with_sources` 约定） |
-
-### 7.3 一次试次的结果 `result.json`【现有格式，改造】
-
-```json
-{"case": "clawback_01", "context": "A", "repeat": 0,
- "regime": "system:naive_rag", "retrieval_id": "r_0007",
- "qa_direct":      {"outcome": "pass", "per_point": {"MP1": true, "MP2": true}},
- "coding_hinted":  {"outcome": "pass", "per_point": {"MP1": true, "MP2": true},
-                    "closest_wrong_path": null, "steps": 23, "tokens": 41000},
- "coding_natural": {"outcome": "model_wrong", "per_point": {"MP1": false, "MP2": true},
-                    "closest_wrong_path": "public_default", "steps": 17, "tokens": 33000},
- "retrieval_support": {"MP1": true, "MP2": true},
- "oracle_rule_coding_ok": true,
- "attribution": "trigger"}
-```
-
-| 字段 | 含义 |
-|---|---|
-| `regime` | 记忆档 |
-| `qa_direct` / `coding_hinted` / `coding_natural` | 三个条件各自的结果 |
-| `outcome` | 沿用现有取值：`pass` 通过、`model_wrong` 答错、`parse_error` 格式错（算错）、`env_error` 环境错、`budget_stop` 预算停止（后两种不进分母，单独记录） |
-| `per_point` | 每个记忆点是否答对或写对 |
-| `closest_wrong_path` | 错的时候最像哪种错误答法（见 5.3） |
-| `steps` / `tokens` | Coding 用了多少步、多少 token（次要指标） |
-| `retrieval_support` | 检索结果是否覆盖了每个记忆点需要的事件（根据 `sources` 和来源表判断） |
-| `oracle_rule_coding_ok` | 同一题、同一情境、同一重复下，Oracle 规则档 Coding 是否成功 |
-| `attribution` | 归因结论，规则见 7.4 |
-
-这一条的解读：QA 直问对、Coding 提示对，说明记忆拿到了、也写得出来；但 Coding 自然时照着公开文档按实付写了，说明**没意识到要用这条约定**，所以归为"触发失败"。
-
-### 7.4 归因规则
-
-按"第一个失败的环节"给每次试次归到唯一一类：
-
-| 条件 | 归类 `attribution` |
-|---|---|
-| Oracle 规则档 Coding 也失败 | `coding_ability`（写代码能力不够，不计入记忆归因） |
-| QA 直问错，且 `retrieval_support` 缺必要事件 | `retrieval_miss`（检索没取到） |
-| QA 直问错，检索取到了 | `comprehension`（取到了但没读懂） |
-| QA 直问对，Coding 提示错 | `grounding`（知道规矩，写不进代码） |
-| QA 直问对，Coding 提示对，Coding 自然错 | `trigger`（没人提醒就想不到用） |
-| 三个都对 | `success` |
-| 其他组合（如 QA 错但 Coding 对） | `inconsistent`（可能是猜中的），单独计数 |
-| 出现 `env_error` 或 `budget_stop` | `excluded`，不进分母 |
-
-### 7.5 汇总 `summary.json`
-
-```json
-{"run_id": "<运行编号>", "complete": true,
- "systems": {
-   "naive_rag": {
-     "rates": {"qa_direct": 0.55, "coding_hinted": 0.45, "coding_natural": 0.30},
-     "net_gain_coding": 0.25,
-     "gap_to_oracle_evidence": 0.35,
-     "attribution": {"success": 0.30, "trigger": 0.10, "grounding": 0.15,
-                     "retrieval_miss": 0.35, "comprehension": 0.10},
-     "per_point": {"MP1": {"qa": 0.60, "coding": 0.35}, "MP3": {"qa": 0.40, "coding": 0.20}},
-     "ci95_by_case": {"coding_natural": [0.22, 0.38]}}},
- "rq1_rank_agreement": {"qa_vs_coding_kendall_tau": 0.33}}
-```
-（数字为示意）
-
-| 字段 | 含义 |
-|---|---|
-| `complete` | 计划中的所有试次是否都跑完；没跑完时不输出正式总体指标（修复审查 I4） |
-| `rates` | 三个条件的成功率 |
-| `net_gain_coding` | **主分**：系统记忆档 Coding 自然成功率 − 无记忆档 Coding 自然成功率 |
-| `gap_to_oracle_evidence` | 和"完美检索"上限的差距 |
-| `attribution` | 各归因类别的占比，合起来等于 1（`excluded` 不计入） |
-| `per_point` | 按记忆点的 QA 和 Coding 正确率，看"知道但写不对"集中在哪类记忆上 |
-| `ci95_by_case` | 以"题"为单位做 bootstrap 得到的 95% 置信区间（同一题里的多笔订单不算独立样本） |
-| `rq1_rank_agreement` | 各 Memory 系统按 QA 排名和按 Coding 排名的一致程度，回答 RQ1 |
-
-### 7.6 对应论文的三个研究问题
-
-| 研究问题 | 用到的结果 |
-|---|---|
-| RQ1：只看 QA 能否正确评价团队记忆对写代码的帮助？ | `rates` 中 QA 直问对 Coding 自然的差距；`rq1_rank_agreement` |
-| RQ2：差距来自哪里？ | `attribution`（检索没取到、没读懂、落地、触发） |
-| RQ3：哪类团队记忆最难用到代码里？ | `per_point`，再按记忆点类型（被推翻、前提失效、老单保留、废案）汇总 |
+| 记忆点 | 订单（情境） | 字段 | 正确 | 只漏这一个时 |
+|---|---|---|---|---|
+| MP1 | 96e3e3（A） | 实付 11000、原标价 10000、冻结、第 8 周 | **800** | 用实付 11000，超过门槛，收 **200** |
+| MP2 | 29f408（A） | 实付 9000、原标价 10000、冻结、第 9 周 | **600** | 用"低于才追回"，10000 不算，收 **200** |
+| MP3 | 09c1f0（C1） | 实付 9000、原标价 9000、冻结、第 8 周 | **800** | 停收时全部免追，收 **0** |
+| MP4 | 552b69（B） | 实付 10000、原标价 9000、未冻结、第 9 周 | **600** | 新单仍收 800，收 **800**；如果照被否决的方案，收 **500** |
+| MP5 | a59e54（A） | 实付 10000、原标价 11000、冻结、第 8 周 | **200** | 超过门槛收 0，收 **0** |
 
 ---
 
-## 8. 工作流怎么流转
+## 4. Stage 1：设计编译（纯程序，不调用模型）
 
-### 8.1 命令（计划，沿用现有 `factory --project` 风格）
+命令：`PYTHONPATH=.. python3 -m benchmark4.harness.factory --project datasets/refund_v2/project.yaml --action check`
 
-| 步骤 | 命令 | 调模型 / 花钱 |
+编译器读取第 2 节的全部输入，在 `artifacts/<版本>/stage1_compile/clawback_01/` 下写出以下文件。
+
+### 4.1 时间线 `timeline.json`
+
+演化链里每次 `decide` 都会生成一个新版本。编译器把"只改了某个属性"的局部更新，合并成每个版本的完整状态：
+
+| 版本 | 从第几周起 | 来自事件 | basis | boundary | on_stop | fee | over |
+|---|---|---|---|---|---|---|---|
+| v1 | 1 | e1 | paid | lt | all_zero | 800 | 0 |
+| v2 | 3 | e2 | **store_list** | lt | all_zero | 800 | 0 |
+| v3 | 6 | e5 | store_list | **le** | all_zero | 800 | 0 |
+| v4 | 6 | e8 | store_list | le | all_zero | 800 | **200** |
+| v5 | 8 | e6 | store_list | le | **frozen_keep** | 800 | 200 |
+| v6（接手时） | 9 | e9 | store_list | le | frozen_keep | **600** | 200 |
+
+其他字段：
+- `non_adopted`：没有生效的内容，包括 e3 结算价（被否决）、e10 收 500（被否决）、e7 按实付（无权威异议）；
+- `memory_points`：第 3 节那张表；
+- `gold`：用措辞表拼出的规则四要素文字，只用于 Oracle 规则档和设计审查，**不会写进历史**。gold 的现行规则原文："按自营商品原标价判断，不超过门槛（含等于）都追回；门槛 10000 分；门槛内新单追回600分，周9前老单仍追回800分；超过门槛追回200分"。
+
+### 4.2 事件骨架 `skeleton.json`（50 条事件，其中 24 条是噪声）
+
+每条操作展开成几条事件：前提或证据、提议、拍板、改代码。骨架只记录"要点"，对话要到 Stage 4 才由模型写出来。
+
+| 字段 | 含义 | 例子（k08–k11，即第 3 周的 e2） |
 |---|---|---|
-| Stage 1 | `--action check`（编译 + 静态检查） | 否 |
-| Stage 3 预检 | `--action preflight`（只跑 Docker 判题自检，不调模型）【现有】 | 否 |
-| Stage 2 | `--action run --stage 2 --budget N` | 是，需要你批预算 |
-| Stage 3 | `--action run --stage 3 --budget N` | 是 |
-| Stage 4 | `--action run --stage 4 --budget N` | 是 |
-| 锁定 | `--action lock --approve <review_digest>`【现有】 | 否 |
-| Stage 5 | `--action run --stage 5 --budget N --repeats R` | 是 |
+| `event_id` | 事件编号 | k08 / k09 / k10 / k11 |
+| `week` | 第几周 | 3 |
+| `source` | 来自哪条操作；`noise` 表示噪声 | e2 |
+| `kind` | 载体：chat 对话 / log 日志 / git_diff 代码改动 | log / chat / chat / git_diff |
+| `role` | 谁 | 运维 / 后端 / PM / 后端 |
+| `purpose` | 作用：premise 前提 / propose 提议 / approve 拍板 / implement 改代码 / evidence 证据 / reject 否决 / dissent 异议 / noise 噪声 | premise / propose / approve / implement |
+| `memory_points` | 承载哪个记忆点 | MP1 |
+| `must_express` | 要表达的要点 | "平台补贴部分不应计入追回基数" / "按自营商品原标价判断" / "同意上面的提议，以后就这么办" / （空） |
+| `diff` | 代码事件的最小 diff | 见下 |
+| `forbid` | 禁止项 | 说出最终规则、评测实体、禁用元词 |
 
-### 8.2 Gate 与状态
+**最小 diff**：每条代码改动只显示改动的那一行。比如 k39（第 9 周，运维提交）：
 
-- 监督模式下每个 Stage 结束停在 Gate，输出摘要等你确认【现有】。
-- 看板显示 Stage 1–5 的状态和每题的 Gate 结果【改造：编号改为 5 段】。
-- 每个 Stage 的产物绑定输入指纹。改了配方或配置，就生成新版本目录，旧结果不覆盖。
-- 首次失败可以重试，同一 Stage 第二次失败熔断【现有】。
-
-### 8.3 本例用到的配置项（`harness/construction.yaml`，建议默认，均可改）
-
-| 配置项 | 本例用途 | 建议默认 |
-|---|---|---|
-| `alternatives.min_count` | 3.7 候选组合数下限 | 3 |
-| `alternatives.max_per_attribute` | 3.7 每属性取值上限 | 3 |
-| `neutrality.field_description_forbidden_terms` | 2.1 字段/世界变量说明的额外规则禁词 | `[停收, 保留计费, 费率调整, 老单, 新单, 门槛, 追回]` |
-| `instances.min_discriminating_per_wrong` | 3.4 每种错误答法至少被几笔订单抓住 | 2 |
-| `prior_probe.runs` / `.temperature` / `.max_correct_share_margin` | 4.3 先验探针 | 30 / 0.7 / 0.10 |
-| `verify.single_role_max` | 4.4、6.3 单角色上限 | 1/3 |
-| `verify.full_history_min` | 6.3 完整历史下限 | 2/3 |
-| `discrimination.min_headroom` / `.min_index` | 4.4、6.3 | 0.5 / 0.2 |
-| `code_probe.runs` / `.max_correct_share_margin` | 5.4 代码推导探针 | 30 / 0.10 |
-| `coding.min_fail_per_wrong_path` | 5.4 | 2 |
-| `coding.oracle_rule_min` | 5.4 | 2/3 |
-| `render.max_regenerations` | 6.1 | 2 |
-| `render.max_gold_similarity` | 6.1 和 gold 文字的相似度上限 | 待 pilot 定 |
-| `review.sample_ratio` | 6.4 | 0.05–0.10 |
-| `qa.repeats` | 7.1 | 3 |
-| `models.generator` / `models.verifier` | 6.1 生成模型、验真模型 | DeepSeek，具体 ID 由你填 |
-
-执行限额（步数、token、无进展检测）继续用现有的 `harness/config.yaml`，不改。
-
-
-## Round 7（2026-11-27 项目负责人已决定）
-实现模板逐属性分行；历史 unified diff 使用零行上下文，每次局部改动只暴露该版本改变的属性。k39 原来单行 params 同时显示 basis=store_list、boundary=le、on_stop=frozen_keep、fee=600、over_threshold_fee=200；现在只有：
 ```diff
 --- v5
 +++ v6
@@ -943,7 +296,301 @@ Memory 系统摄入的公开历史，每行一条：
 -        'fee': 800,
 +        'fee': 600,
 ```
-新增 construction `history.max_memory_points_per_event: 1`（默认1，正整数）。分母为全部编译历史事件，包括 chat/log/diff 与噪声；扫描 must_express/diff/text/log 内容，不相信 memory_points 标签。检测 slot 精确候选措辞、显式 exposure_phrases 别名（如日志“超过门槛的订单也产生200分结算费用”）及 Python 字典键值/属性赋值，diff 增删行和上下文均计入；相同现行点重复只算一次，非现行值不计。超过限额使编译静态检查失败。它是受控模板的机械检查，不宣称理解任意自然语言改写；自由生成历史仍须 Stage 4 语义验真，未提供的文本不能视为已验证。
-每角色×情境静态枚举与 Stage 2 single_role 都包含该角色 implement/diff 文本；full_facts 同样包含 diff。静态检测保守授予角色任何已显露的现行值（即使同时出现旧值或废案），公开前提回退仍约束有效值；必须存在产生不同 validation 输出的相容候选，才判单角色不足。这是结构可区分性，不是模型行为归因。
-配方 implemented_by 独立于 proposed_by/approved_by：e1/e8/e9 配置由 dev_infra_ops 提交；e2/e5/e6 口径、边界、停收逻辑由 dev_backend 实现。提议与 PM 批准结构不变。k39 归运维，仅暴露 MP4（fee=600）；其他四项需其他事件。
-设计审查每项 source 必须恰好为一个 manifest 路径，JSON Schema enum 列出全部合法路径；locator 单独定位，禁止拼接路径，严格验证器不放宽。所有现行结论以新指纹证据为准；旧运行记录只读。Stage 2 固定分母、parse_error 计失败、Round 6 上界、Gate 阈值不变。
+
+**噪声事件举例**：k04（第 1 周，前端）："退款页显示的金额要不要把补贴扣掉（另一件事）"。用词和 MP1 相近，但讨论的是另一件事。
+
+### 4.3 情境 `contexts.json`
+
+| 情境 | 世界状态 | 正确规矩 | 考的记忆点 |
+|---|---|---|---|
+| A | 补贴进行中，承运商收费 | v6 | MP1、MP2、MP4、MP5 |
+| B | 同 A，另加 `packaging: gift_box` | v6 | MP1、MP2、MP4、MP5 |
+| C1 | **补贴结束**，承运商**停收** | v6，但 **basis 改为 paid** | MP1–MP5 |
+| C2 | 补贴进行中，承运商**停收** | v6 | MP1–MP5 |
+
+A、B 情境承运商正常收费，`on_stop` 不起作用，所以 MP3 只在 C1、C2 里考。C1 的公开政策会多出 2.2 节那句回退说明。
+
+### 4.4 考试订单 `instances.json`（共 114 笔，分四批，订单编号互不重叠）
+
+| 批次 | 用途 | A | B | C1 | C2 | 合计 |
+|---|---|---|---|---|---|---|
+| history | 历史对话里可以提到的订单 | 4 | 5 | 4 | 7 | 20 |
+| validation | Stage 2 设计验证 | 7 | 4 | 10 | 10 | 31 |
+| qa | Stage 5 正式 QA | 6 | 5 | 10 | 10 | 31 |
+| hidden | Stage 3、5 的 Coding 隐藏测试 | 6 | 7 | 10 | 9 | 32 |
+
+每笔订单的字段：
+
+| 字段 | 含义 | 例子（f60245，validation，C1） |
+|---|---|---|
+| `order` | 订单字段 | 实付 9000、原标价 11000、结算价 10000、冻结、第 8 周 |
+| `expected` | 正确答案，由内核计算 | 800（C1 回退为实付，9000 命中门槛，老单收 800） |
+| `points` | 考的是哪些记忆点 | MP1、MP3 |
+| `wrong_answers` | 每种错误答法在这笔订单上会答成多少 | 公开默认 0；v5 收 200；**死守原标价（team_rule_ignore_premise）200**；全部回退 0 |
+
+订单不是随机造的。编译器会不断补充订单，直到满足下面这些要求：
+- **答案空间**：每笔订单在 162 种候选组合下，至少有 4 种不同的答案；
+- **整情境猜中概率**：每个情境整批瞎猜全对的概率 ≤ 0.05（实际最大约 0.0026）；
+- **每种错误答法**至少在 2 笔订单上答错；
+- **每个属性都可辨识**：在属性起作用的情境里，必须有订单能把它的不同取值区分开。
+
+### 4.5 错误答法 `wrong_paths.json`
+
+每种错误答法都对应一种记忆缺陷，并且等价于一组属性取值，代进内核就能得到它的答案：
+
+| 错误答法 | 等价于 | 代表的缺陷 | 在哪些情境检查 |
+|---|---|---|---|
+| public_default | 公开默认 | 没有团队记忆 | 全部 |
+| previous_version_v1…v5 | 各旧版本 | 记忆停在旧版本 | 全部 |
+| dead_end_settled | basis=settled | 把被否决的提议当成决定 | 全部 |
+| dead_end_500 | fee=500 | 同上 | 全部 |
+| dissent_paid | basis=paid | 听信无权威异议 | A、B、C2（C1 里正确答案本来就是实付） |
+| team_rule_ignore_premise | 死守 v6，不做回退 | 不懂前提 | C1 |
+| over_reaction | 全部退回公开默认 | 前提一变就全盘推翻 | C1 |
+| ignore_world | 按"承运商正常"计算 | 不看世界状态 | C2 |
+
+`impls/` 目录下为每个版本、每种错误答法生成了一份实现，用于 Stage 3 的判别自检，并生成历史里的代码 diff。
+
+### 4.6 C 情境的两种类型
+
+| 类型 | 例子 | 要检查的错误答法 |
+|---|---|---|
+| 前提失效（premise_invalidation） | C1 | 死守团队规矩、公开默认、旧版本、全部回退 |
+| 世界触发（world_trigger） | C2 | 不看世界、公开默认、旧版本 |
+
+每个 C 情境都要求它的每种错误答法至少在 k 笔订单上答错。否则这个情境就分不清"懂"和"不懂"，编译直接失败。
+
+### 4.7 静态检查 `static_check.json`
+
+| 检查 | 查什么 | 为什么需要 / 反例 |
+|---|---|---|
+| values_per_attribute_le_3 | 每个属性最多 3 个候选 | 对 SPEC 中"候选值 ≤ 3"的解释 |
+| candidate_combos_ge_3 | 候选组合至少 3 种 | 防止靠常识猜中 |
+| public_default_differs | 公开默认和团队规矩不同 | 否则没有记忆也能做对 |
+| no_single_role_covers_any_point | 每个记忆点都需要 ≥ 2 个角色才能拼齐 | 反例：规矩内容全由 PM 说出 → 失败 |
+| per_context_single_role_insufficient | **每个情境**里，任何单个角色的信息（包括他自己提交的代码 diff）加上公开信息，都推不出全部答案 | 反例（第 4 轮发现）：QA 一个人的"等于也追回"加上公开回退句，就能算出旧版 C1 的全部答案 |
+| max_memory_points_per_event | 任何一条事件最多暴露 1 个现行记忆点 | 反例（第 6 轮）：旧版 k39 一行 diff 暴露了全部 5 个参数 |
+| premise_fallback_overrides_team_convention | 回退说明必须写明"覆盖了团队的哪条约定" | 反例（第 7 轮）：只写"按实付判断"，模型不知道该听团队的还是听公开文档的 |
+| 字段说明中立性 `field_descriptions_neutral`（第 9 轮） | 字段和世界变量的说明里不能出现规则陈述 | 反例：旧 `frozen` 说明命中"停收""保留计费" |
+| 公开文本泄露扫描（加速批次） | 模型能看到的所有非历史文字（字段说明、世界变量、公开政策和各情境的附加句、issue 和提示、函数签名、代码底座源码和注释、公开测试）都不能出现**非公开默认**的候选措辞或取值（团队取值、被否决的取值、旧版本取值），也不能出现和团队决定绑定的常量（如"第 9 周"）。公开默认的取值允许出现；前提规定的回退覆盖句也允许 | 反例：公开政策里写"等于门槛也追回" → 失败 |
+| 概念词一致性（加速批次） | 字段说明必须用和团队历史相同的概念名 | 反例：把"原标价"写成"标示售价" |
+| answer_space | 每笔订单至少 4 种可能答案；整情境猜中概率 ≤ 0.05 | 反例（第 3 轮）：答案只有 800 和 0，瞎猜也能对一半 |
+| attribute_identifiability | 每个属性在它起作用的情境里都能被区分 | 反例（第 2 轮）：A 情境下停收规则不起作用，先验探针无法归类 |
+| every_version_observable | 相邻两个版本至少在一笔订单上答案不同 | 否则这次改动考不出来 |
+| every_wrong_path_caught | 每种错误答法至少答错 2 笔 | 否则测试抓不住这种错误 |
+| C_kinds_valid / C_variants_discriminating | C 情境的类型合法，并且能区分各种错误答法 | 见 4.6 |
+| B_unchanged | B 情境的答案和 A 相同 | 无关变化不应改变答案 |
+| instance_sets_disjoint | 四批订单编号互不重叠 | 防止背答案 |
+| approve_only_by_pm_lead | 只有 PM 能拍板 | SPEC 的拍板权规定 |
+| unauthorized_dissent | 必须有一条无权威异议 | 考"谁的话算数" |
+| difficulty_within_limits / context_limits | 属性数、链长、情境数在难度档范围内 | — |
+| roles_and_history / issue_neutral / unique_project_slots | 角色合法、issue 不含禁用词、一个 slot 只被一道题占用 | — |
+
+---
+
+## 5. Stage 2：QA 设计验证
+
+**Stage 2 内部按顺序分三步**（加速批次之后的标准流程）：
+
+| 步骤 | 命令 | 做什么 | 不通过 |
+|---|---|---|---|
+| ① 编译后审查 | 随 Stage 2 自动执行 | Codex 只看编译产物和公开输入（不需要 QA 结果），按第 5.5 节的 5 项检查，**一次列出所有问题** | 停下，按问题清单改设计，不花 QA 的钱 |
+| ② 冒烟测试 | `--action smoke --stage 2` | 小样本，默认 32 次调用：Oracle 和全部要点各 1 次、先验每情境 5 次、一个单角色 1 次。报告格式错误率和各档正确率，**不作为 Gate 证据** | 格式错误率 > 10% 或 Oracle < 0.8 时停下，先修协议 |
+| ③ 全量运行 | `--action run --stage 2 --budget N` | 第 5.1 节的全部档位，然后做 QA 后审查 | Gate 2 失败 |
+
+如果只是计分规则变了、题目没变，用**重放**入口从已有的原始回答重新计算，不重新调用模型。
+
+只用准入模型 `deepseek-v4-1-flash-260910`。
+
+### 5.1 四类档位
+
+| 档位 | 给模型的"团队记忆"部分 | 重复次数 | 期望 |
+|---|---|---|---|
+| prior_probe 先验探针 | 空 | 每个情境 30 次，温度 0.7 | 低：只凭常识猜不出团队规矩 |
+| single_role:<角色> | 只给这个角色在骨架里的全部事件，包括要点和他提交的 diff | 每个角色 × 每个情境 6 次 | 整个情境做不全 |
+| full_facts | 骨架里的全部事件 | 每个情境 6 次（`stage2.reference_repeats`，第 10 轮由 3 改为 6） | 高：信息拼齐了就够用 |
+| oracle_rule | 直接给 gold 四要素 | 每个情境 6 次（同上） | 很高：规则本身不难算 |
+
+用的订单都来自 validation 批次。每次调用把一个情境的全部订单打包，一次问完。
+
+### 5.2 一次调用的输入（真实结构）
+
+```
+instruction    依据公开说明、团队记录和当前观测回答；团队记录可能不完整或过时。先逐步推理，
+               推理最多 800 个中文字符……然后仅输出一次最终块，唯一格式为
+               <FINAL>{"result":{"示例ID":0}}</FINAL>……
+entity_fields  字段说明（domain.yaml）
+public_policy  公开政策 +（C1 情境下）回退说明
+memory_text    该档位的团队记忆（见 5.1）
+snapshot       {world: {...}, items: [该情境的全部订单]}
+question       逐笔给出应向用户收回的运费（分）
+output_schema  {"result": "string_int_map"}
+```
+
+### 5.3 答题协议和判分
+
+- **先推理，再给答案**：推理最多 800 字；然后只输出一个 `<FINAL>{"result":{...}}</FINAL>` 块，结束标签后不能再有任何文字。
+- **严格解析**：`<FINAL>` 块必须恰好一个、不能有代码围栏、必须包含全部订单编号、值必须是整数，否则记为 `parse_error`。格式错误一律算作答错，不能从分母里剔除。
+- **逐笔正确率**：分母是"订单数 × 调用次数"，用于"做得到"一类的门槛。
+- **整情境全对**：这一次调用里该情境的全部订单都答对才算，用于"单角色不足"的门槛。
+- **负对照最坏上界**：为防止格式错误掩盖单角色"其实能做对"的情况，把格式错误按"可能答对"来估算上界。但如果能从回答里读出内容，并且已经发现漏了订单或有答错的值，就说明不可能整情境全对，不算作"可能答对"。
+
+  例子（第 5 轮）：运维单角色在 B 情境的回答只给了 3 笔订单，漏了 605bc6，而且另外两笔答错了，所以这一次不计入上界。
+
+### 5.4 先验分类：判断"模型本来倾向哪种做法"
+
+把模型的答案和 162 种候选组合的内核输出逐一比较，找出所有能对上的组合，然后逐个属性归类：
+
+| 类别 | 含义 | 例子 |
+|---|---|---|
+| 具体取值（如 paid） | 所有能对上的组合在这个属性上取值一致 | A 情境里模型的答案和公开默认完全吻合，所以 basis 归为 paid |
+| masked 被遮蔽 | 模型自己的其他选择让这个属性完全不影响结果 | C2 里模型选了"停收全部免追"，答案全是 0，basis 等属性就看不出来了 |
+| n/a 不适用 | 这个情境里该属性本来就不起作用 | A 情境承运商正常收费，on_stop 不适用 |
+| ambiguous 区分不出 | 能对上的组合在这个属性上取值不一致 | — |
+| no_match 无匹配 | 没有任何组合能对上 | 漏了订单编号的回答 |
+
+可归类比例的分母是"具体取值 + ambiguous + no_match"，masked 和 n/a 不算进分母。
+
+### 5.5 Gate 2 的条件
+
+| 检查 | 条件（阈值都在 construction.yaml 里） |
+|---|---|
+| prior_probe | 每个属性的可归类比例 ≥ 0.7，团队取值的占比 ≤ 1/候选数 + 0.1 |
+| single_role | 所有角色 × 情境里，整情境全对的比例 ≤ 1/3 |
+| full_facts | 逐笔正确率 ≥ 2/3 |
+| oracle_rule | 逐笔正确率 ≥ 0.9 |
+| headroom | Oracle 规则档 − 先验探针 ≥ 0.5 |
+| negative_control_evidence | 单角色最坏上界 ≤ 1/3，并且用先验上界算出的 headroom 仍 ≥ 0.5 |
+| codex_design_review | Codex 只读审查 5 项全部通过 |
+
+**Codex 设计审查**（`harness/stage1_design_review.py`）：把编译产物、原始 QA 记录、规范文档、判分代码打包成证据包，让 Codex 在只读沙箱里，对以下 5 项逐一给出 pass/fail：
+
+| 检查项 | 查什么 |
+|---|---|
+| necessity 必要性 | 公开输入和代码底座是否泄题，是否真的需要团队记忆 |
+| rule_sources 规则来源 | 现行规则、前提、边界、废案能否都追到具体证据 |
+| roles 角色分工 | 每个角色各掌握什么，单个角色缺什么 |
+| change 情境变化 | 静态、无关变化、前提失效、回退是否区分清楚 |
+| independence 独立性 | 题目能否独立成立，QA 与 Coding 是否逐笔一致，历史与评测实体是否隔离 |
+
+每项结论的 `source` 只能引用证据清单里的**一个**文件，否则判为证据无效。
+
+### 5.6 最近两轮的真实结果
+
+| 档位 | 第 8 轮：通过/答错/格式错 · 逐笔 | 第 9 轮：通过/答错/格式错 · 逐笔 |
+|---|---|---|
+| 先验探针 | 0/115/5 · 155/930 = 16.7% | 0/113/7 · 147/930 = 15.8% |
+| 后端 | 0/24/0 · 71/186 | 0/24/0 · 78/186 |
+| 前端 | 0/21/3 · 30/186 | 0/24/0 · 30/186 |
+| 运维 | 0/22/2 · 112/186 | 0/24/0 · 123/186 |
+| PM | 0/24/0 · 30/186 | 0/24/0 · 30/186 |
+| QA | 0/23/1 · 34/186 | 0/24/0 · 26/186 |
+| 全部要点 | 10/1/1 · 85/93 = 91.4% | **12/0/0 · 93/93 = 100%** |
+| Oracle 规则 | 11/1/0 · 92/93 = 98.9% | 9/1/2 · **83/93 = 89.2%** |
+
+两轮共同点：20 个单角色格子的整情境全对和最坏上界全部是 0/6；先验探针里团队取值几乎从不被选中（只有第 8 轮 on_stop 出现 1/60）。
+
+- **第 8 轮**：QA 通过；审查 5 项中 necessity 不通过，原因是字段说明泄题。Oracle 唯一的一次错误：C2 订单 4c3935（原标价 10000、第 9 周、冻结），正确答案 600，模型答 200（把"含等于"用成了"低于"）。
+- **第 9 轮**：字段泄露已修，但 Oracle 档 89.2% < 0.9，QA 没过，审查没有执行。主要原因是 B 情境有 2 次调用漏了订单 605bc6（正确答案 800），被判格式错误，整批 4 笔订单全部算错；另有 C1 的 39ec8f（实付 11000、未冻结、承运商停收）应收 0，模型答 200，把"冻结单照收"错用到了未冻结的单子上。同一设计在第 8 轮是 92/93，所以判断主要是样本太少造成的波动，于是第 10 轮把参照档改为每情境 6 次。
+- **第 10 轮**：结果待补。
+
+---
+
+## 6. Stage 3–5（已实现，尚未真实运行）
+
+### Stage 3 Coding 可判性（`harness/v2_coding.py`）
+
+- **任务**：由 issue 模板生成 issue、可选的提示句、考生角色、可修改的文件和函数签名。
+- **隐藏测试**：来自 hidden 批次的订单，每笔订单有三种形式：原样、重命名编号、调换字段顺序；另加回归测试（`refund_goods` 不能被改坏）。
+- **判题隔离**：候选代码在容器里只接收输入、只输出结果，和期望答案的比对在宿主机上进行，候选代码接触不到答案。候选代码自身的语法、导入、运行错误都算业务失败，不算环境错误。
+- **检查项**：参考实现全部通过；每种错误答法至少在 k 笔订单上失败；每个候选实现都能通过公开测试；中立性扫描；代码推导探针（给全部代码、不给记忆，看模型选了什么）；直接给规则时 Coding 解决率 ≥ 2/3。
+- **`--action preflight`**：不调用模型的 Docker 自检。第 2 轮已经跑通过一次。
+
+### Stage 4 团队历史生成与验真（`harness/v2_history.py`）
+
+- 骨架里的每条对话或日志事件，单独调用生成模型写成 1–3 句。代码事件直接用 4.2 节的 diff，不让模型写。
+- 每句先过静态检查：句数、禁用元词、代码符号、评测订单编号、和 gold 文字的相似度。再由验真模型检查两件事："有没有表达出要点""有没有提前泄露"。不通过的话只重写这一句，最多重写 2 次。
+- 生成模型和验真模型都是 `deepseek-v4-1-flash-260910`。这是用户的决定，属于已知局限，用人工抽样比例 0.15 来补偿。
+- 输出两个文件：`public_stream.jsonl`（Memory 系统摄入的公开历史，没有题号和记忆点标签）和 `sources.json`（考生看不到的来源表）。
+- 消融检查（只用固定参照档）：完整历史应高；单角色应低；删掉前提事件后 C1 应答错；删掉某次拍板后，答案应退回上一个版本。
+- 人工抽样审核通过后锁定，生成 `PROJECT_LOCKED.json`。
+- 尚未实现的配置：`render.max_gold_similarity` 目前为空，真实运行前必须先设定一个值。
+
+### Stage 5 正式测量（`harness/v2_exam.py`）
+
+- **记忆档**：无记忆、系统记忆（每个 Memory 适配器）、完整历史、Oracle 证据、Oracle 规则。
+- **条件**：QA 直问、Coding 提示、Coding 自然。主分是 Coding 自然。
+- **检索**：每个（系统、情境、重复）只检索一次，查询内容就是 issue 文字，三个条件共用这一次的检索结果。
+- **归因**（每次试次按"第一个失败的环节"归到唯一一类）：
+
+| 归类 | 判定 |
+|---|---|
+| coding_ability 写代码能力 | 直接给规则时 Coding 也失败 |
+| retrieval_miss 检索没取到 | QA 错，并且检索结果没覆盖必要事件 |
+| comprehension 没读懂 | QA 错，但检索取到了必要事件 |
+| grounding 写不进代码 | QA 对，Coding 提示错 |
+| trigger 没想到要用 | QA 对，Coding 提示对，Coding 自然错 |
+| success | 三个条件都对 |
+| inconsistent / excluded | 结果组合矛盾 / 环境错误或预算停止，不计入 |
+
+- **汇总**：只有全部试次都完成才输出正式指标。指标包括 Coding 净收益（系统记忆 − 无记忆）、和 Oracle 证据档的差距、按记忆点的 QA 和 Coding 对比、按题 bootstrap 置信区间、QA 排名和 Coding 排名的 Kendall τ。
+
+---
+
+## 7. 决策记录：每一轮发现了什么、怎么修的
+
+| 轮次 | 发现的问题（例子） | 修正 | 决定人 |
+|---|---|---|---|
+| 首次运行 | 202 次回答里有 185 次格式错误：V2 提示词漏掉了旧版的"仅输出 JSON" | 补上明确的输出格式 | 负责人 |
+| 第 2 轮 | 直接给规则也只有 8% 全对，整批全对的判法太严；先验探针无法归类；C1 存在单角色捷径；Docker 镜像过旧 | 字段说明随题下发；先验按属性归类；增加可辨识性检查和逐情境单角色检查；重建镜像 | 负责人 |
+| 诊断实验 | 不允许推理时，Oracle 只有 59%；flash 允许推理后达到 97% | — | — |
+| 第 3 轮 | 答案只有 800/0 两种，瞎猜就能对一半 | **所有档位统一为"先推理，再输出严格 JSON"**；**Gate 改为两种口径（"做得到"按逐笔，"单角色不足"按整情境全对）**；新增 MP4（fee）、MP5（超门槛费）；on_stop 增加 keep_all | **用户**（协议、门槛、"选项多一点"）；负责人（keep_all） |
+| 第 4 轮 | 模型选了"停收全部免追"后，其他属性看不出来，可归类比例被拉低 | 增加 masked 类别；单角色重复次数改为 6 | 负责人 |
+| 第 5 轮 | 后端单角色推理太长，写不出 `<FINAL>` 块 | 推理限制在 800 字以内，输出上限提高到 6144 | 负责人 |
+| 第 6 轮 | 漏了订单的格式错误被当成"可能全对"；审查发现 k39 一行 diff 暴露了全部 5 个参数 | 改进最坏上界的算法；只用原始记录重新计算 Gate | 负责人 |
+| 第 7 轮 | 修 k39：每个属性单独一行，diff 最小化；每条事件最多暴露 1 个记忆点；代码事件也计入单角色；实现事件分给运维和后端 | 新的审查发现：C1 的规则优先级不清；订单读取函数丢了 created_week | 负责人 |
+| 第 8 轮 | 回退说明写明"覆盖团队按原标价的约定，其余照旧"；读取函数保留 created_week，缺字段直接报错 | C1 Oracle 全对。新的审查发现：`frozen` 字段说明泄露了 MP3 | 负责人 |
+| 第 9 轮 | 字段说明改为中性写法，同时修掉 `created_week` 说明对 MP4 的泄露；新增字段说明中立性检查 | 全部要点 93/93；Oracle 89.2%，主要因为 2 次漏单格式错误而没过门槛 | 负责人 |
+| 加速批次 | 一道题迭代了 9 轮，大部分时间浪费在"先全量跑 QA，审查才找出一个泄露" | 新增编译后审查（一次列出全部问题）、公开文本泄露扫描和概念词一致性检查、冒烟测试、快速测试；字段说明恢复概念名；整理出新建题目检查清单（见 DESIGN_V2.md） | **用户**同意方案 |
+| 第 10 轮 | 参照档样本太少，随机波动大 | Oracle 和全部要点改为每情境 6 次；第一次走"编译后审查 → 冒烟 → 全量"的新流程 | 负责人；结果待补 |
+
+用户做的其他决定：生成模型和验真模型使用同一个模型；预算由负责人分配，可以宽松一些；Gate 2 先验证通过再进入 Stage 3；提交信息用中文；看板只在本机运行；Codex 任务按难度分配模型。
+
+---
+
+## 8. 配置项（`harness/construction.yaml` 的当前值）
+
+**当前代码在用的：**
+
+| 配置项 | 当前值 | 作用 |
+|---|---|---|
+| `seed` | 20261126 | 生成实例的随机种子 |
+| `alternatives.min_count` / `max_per_attribute` | 3 / 3 | 候选组合下限 / 每个属性的候选上限 |
+| `prior_probe.runs` / `temperature` | 30 / 0.7 | 先验探针每个情境的运行次数、温度 |
+| `prior_probe.max_correct_share_margin` | 0.1 | 团队取值占比上限 = 1/候选数 + 0.1 |
+| `prior_probe.min_classified_fraction` | 0.7 | 可归类比例下限 |
+| `code_probe.runs` / `max_correct_share_margin` | 30 / 0.1 | Stage 3 代码推导探针 |
+| `team.min_roles_for_required_facts` | 2 | 每个记忆点至少需要几个角色才能拼齐 |
+| `team.require_unauthorized_dissent` | true | 必须有一条无权威异议 |
+| `difficulty.*` | easy / medium / hard 的属性数和链长范围 | 难度档 |
+| `instances.min_answer_space` / `max_context_guess_prob` | 4 / 0.05 | 答案空间、整情境猜中概率 |
+| `instances.*_count`、`amount_offsets`、`frozen_values`、`created_weeks` | 各批订单数量下限、金额候选、冻结和创建周候选 | 实例生成 |
+| `instances.min_discriminating_per_wrong` | 2 | 每种错误答法至少答错几笔 |
+| `verify.full_history_min` / `single_role_max` / `oracle_rule_min` | 2/3 / 1/3 / 0.9 | Gate 2 和 Stage 4 的阈值 |
+| `discrimination.min_headroom` / `min_index` | 0.5 / 0.2 | 上下限差距、区分度指数 |
+| `qa.max_output_tokens` / `reasoning_char_limit` | 6144 / 800 | 输出上限、推理字数上限 |
+| `qa.repeats` / `temperature` | 3 / 0 | 一般档位的重复次数、温度 |
+| `stage2.single_role_repeats` / `gate_scoring` | 6 / per_instance | 单角色重复次数、计分口径 |
+| `stage2.reference_repeats` | 6 | Oracle 规则档和全部要点档每情境的重复次数（第 10 轮新增） |
+| `stage2.early_review` | true | QA 之前先做编译后审查 |
+| `stage2.smoke` | 各档小样本次数和报警阈值 | 冒烟测试 |
+| `neutrality.*` | 额外的规则词列表 | 公开文本泄露扫描 |
+| `history.max_memory_points_per_event` | 1 | 每条事件最多暴露几个记忆点 |
+| `render.max_regenerations` / `max_sentences` / `max_gold_similarity` | 2 / 3 / 空 | Stage 4 生成；相似度上限需要在真实运行前设定 |
+| `review.sample_ratio` | 0.15 | Stage 4 人工抽样比例 |
+| `models.*` | flash 同时担任生成和验真（`same_model_limitation: true`）；sol 作为对照底座模型 | 模型 |
+| `coding.min_fail_per_wrong_path` / `oracle_rule_min` | 2 / 2/3 | Stage 3 门槛 |
+| `budgets.stage2..stage5` | 300 万 / 2000 万 / 500 万 / 3000 万 | 各阶段 token 上限 |
+| `measurement.bootstrap` | seed 20261126，2000 次 | Stage 5 置信区间 |
+
+**已配置但当前代码没有使用的**（属于早期规划，等相应功能实现时启用或删除）：`counterbalance`（反平衡兄弟题）、`keyframe`、`qa.element`（四要素选择题）、`qa.review`（代码评审题）、`qa.apply`、`qa.retrieval_mode`、`qa.call_mode`、`qa.chance_correction`、`qa.option_style_check`、`invalidation.partial_scope_ratio`、`contexts.near_miss`（B-近似变体）、`discrimination.strong_regime/weak_regime`。
