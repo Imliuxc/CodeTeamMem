@@ -82,6 +82,12 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
             raise ValueError('Gate requires --approve '+project.version)
         if stage == 2 and reviewer is None:
             project.require_models()
+        if stage == 2 and project.config.get('stage2', {}).get('early_review', False):
+            if not all(d['static_check']['passed'] for d in project.compiled.values()):
+                raise ValueError('Early review requires passing compile')
+            early = v2_qa.review(project, reviewer=reviewer, early=True)
+            if not all(row['passed'] for row in early['cases'].values()):
+                raise ValueError('Early design review failed; QA not started')
         if stage == 3:
             def no_new_review(*args):
                 raise ValueError('Stage 2 evidence changed; repeat QA and design review')

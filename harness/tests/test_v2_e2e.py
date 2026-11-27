@@ -54,7 +54,7 @@ def test_compiled_project_stages_one_to_three(tmp_path):
         paths=json.loads((bundle/'manifest.json').read_text())
         assert f'compiled/{case}/skeleton.json' in paths
         assert f'inputs/{case}/slot.json' in paths
-        return {case:dict(checks={key:dict(status='pass',finding='mock evidence review',source=f'compiled/{case}/skeleton.json',locator='k01') for key in CHECKS},confirmed='mock only',hypothesis='no model claim',next_change='none',later='real validation')}
+        return {case:dict(checks={key:dict(status='pass', findings=[dict(finding='mock evidence review', source=f'compiled/{case}/skeleton.json', locator='k01')]) for key in CHECKS},confirmed='mock only',hypothesis='no model claim',next_change='none',later='real validation')}
     qa=run_project(project,'run',stage=2,provider=provider,reviewer=reviewer,budget=1000000,workers=1,approval=project.version)
     assert qa['state']['stage']==2
     report=json.loads((project.case_dir(case)/'stage2_report.json').read_text())
@@ -120,8 +120,7 @@ def test_stage2_pipeline_replays_existing_raw_without_provider_calls(tmp_path):
         calls.append(1)
         raise AssertionError('QA provider must not be called during replay')
     def reviewer(bundle, attempt, prompt, schema):
-        return {case:dict(checks={key:dict(status='pass',finding='mock replay review',
-                    source=f'compiled/{case}/skeleton.json',locator='k01') for key in CHECKS},
+        return {case:dict(checks={key:dict(status='pass', findings=[dict(finding='mock replay review', source=f'compiled/{case}/skeleton.json', locator='k01')]) for key in CHECKS},
                     confirmed='mock only',hypothesis='none',next_change='none',later='real review')}
     result=run_project(project,'run',stage=2,provider=forbidden_provider,reviewer=reviewer,
                        budget=1000000,workers=1,approval=project.version,

@@ -101,8 +101,7 @@ def test_project_stage_one_to_five_offline(tmp_path):
             return dict(text=('<FINAL>'+json.dumps(answer)+'</FINAL>' if 'result' in answer else json.dumps(answer)), usage_tokens=1)
 
     def reviewer(bundle, attempt, prompt, schema):
-        return {case: dict(checks={key: dict(status='pass', finding='offline mock review',
-                      source=f'compiled/{case}/skeleton.json', locator='k01') for key in CHECKS},
+        return {case: dict(checks={key: dict(status='pass', findings=[dict(finding='offline mock review', source=f'compiled/{case}/skeleton.json', locator='k01')]) for key in CHECKS},
                       confirmed='mock only', hypothesis='no measurement', next_change='none', later='real validation')}
 
     provider = Provider()

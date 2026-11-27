@@ -122,11 +122,11 @@ def test_evidence_pause_does_not_retry_or_charge_failure():
 @pytest.mark.parametrize('criterion,status', [('necessity','fail'),('roles','fail'),('rule_sources','unknown')])
 def test_review_requires_each_axis_and_real_citation(criterion,status):
     from benchmark4.harness.stage1_design_review import CHECKS,validate_opinions
-    opinion=dict(checks={k:dict(status='pass',finding='mock',source='compiled/c/skeleton.json',locator='k01') for k in CHECKS},confirmed='mock',hypothesis='mock',next_change='mock',later='mock')
+    opinion=dict(checks={k:dict(status='pass', findings=[dict(finding='mock', source='compiled/c/skeleton.json', locator='k01')]) for k in CHECKS},confirmed='mock',hypothesis='mock',next_change='mock',later='mock')
     opinion['checks'][criterion]['status']=status
     paths={'compiled/c/skeleton.json':'hash'}
     assert validate_opinions(['c'],{'c':opinion},paths)['c']==status
-    opinion['checks'][criterion]['source']='missing.json'
+    opinion['checks'][criterion]['findings'][0]['source']='missing.json'
     with pytest.raises(ValueError):validate_opinions(['c'],{'c':opinion},paths)
 
 
@@ -142,7 +142,13 @@ def test_project_negative_control_pause_keeps_raw_and_never_retries(tmp_path):
                 self.calls.append(text);return dict(text='broken',usage_tokens=1)
             return super().__call__(text,max_output=max_output)
     provider=NegativeMalformed(p)
-    def reviewer(*args):pytest.fail('insufficient negative-control evidence must pause before review')
+    def reviewer(bundle, *args):
+        assert not list(bundle.glob('current/*/qa.json'))
+        from benchmark4.harness.stage1_design_review import CHECKS
+        return {'clawback_01': dict(checks={key: dict(status='pass', findings=[dict(
+            finding='mock early evidence', source='compiled/clawback_01/skeleton.json', locator='k01')])
+            for key in CHECKS}, confirmed='mock', hypothesis='none', next_change='none', later='QA')}
+
     for _ in range(2):
         with pytest.raises(EvidenceInsufficient):run_project(p,'run',stage=2,provider=provider,reviewer=reviewer,budget=10000000,workers=1,approval=p.version)
     saved=read(p.case_dir('clawback_01')/'stage2_qa.json')

@@ -364,14 +364,15 @@ def calibrate(project, case, provider, tokenizer, guard, *, output=None, persist
             save(project.case_dir(case)/'stage2_qa.json',report)
 
 
-def review(project, *, reviewer=None):
+def review(project, *, reviewer=None, early=False):
     project.assert_inputs()
     files = {}
     for case in project.compiled:
         for path in project.compiled_dir(case).rglob('*'):
             if path.is_file(): files[f'compiled/{case}/'+str(path.relative_to(project.compiled_dir(case)))] = path
-        files[f'current/{case}/qa.json'] = project.case_dir(case)/'stage2_qa.json'
-        source = project.out/'stage2_inputs'/case
+        if not early:
+            files[f'current/{case}/qa.json'] = project.case_dir(case)/'stage2_qa.json'
+        source = project.out/('early_review_inputs' if early else 'stage2_inputs')/case
         source.mkdir(parents=True,exist_ok=True)
         for name in ('slot','domain','issue','recipe','config'):
             value = dict(project.inputs[case][name])
@@ -383,15 +384,15 @@ def review(project, *, reviewer=None):
     files['project.yaml'] = project.path
     files['harness/v2_qa.py'] = Path(__file__)
     files['harness/stage1_design_review.py'] = Path(design.__file__)
-    for name in ('DESIGN_V2.md','DESIGN_V2_EXAMPLE.md'):
+    for name in (('DESIGN_V2.md',) if early else ('DESIGN_V2.md','DESIGN_V2_EXAMPLE.md')):
         files['standards/'+name] = design.ROOT/name
     for name,path in files.items():
         if path.is_symlink() or any(p.startswith('.env') for p in path.parts) or path.suffix in ('.key','.pem','.p12') or path.name in ('auth.json','credentials.json'):
             raise ValueError('unexpected private file: '+name)
     binding = {name:design.file_hash(path) for name,path in files.items()}
-    base = project.out/'stage2_reviews'/digest(binding)
+    base = project.out/('early_reviews' if early else 'stage2_reviews')/digest(binding)
     bundle, attempt = base/'bundle', base/'attempt'
-    qa = {c:replay(project,c,json.loads(files[f'current/{c}/qa.json'].read_text())) for c in project.compiled}
+    qa = {c:dict(qa_gate=dict(passed=True)) for c in project.compiled} if early else {c:replay(project,c,json.loads(files[f'current/{c}/qa.json'].read_text())) for c in project.compiled}
     if (base/'decision.json').exists():
         result = json.loads((base/'decision.json').read_text())
         opinions = json.loads((attempt/'report.json').read_text())
@@ -403,6 +404,8 @@ def review(project, *, reviewer=None):
         paths = {name:design.file_hash(bundle/name) for name in files}
         save(bundle/'manifest.json',paths)
         text = design.INSTRUCTIONS + '\n本项目为 V2 Stage 2。compiled 含 timeline/skeleton/contexts/instances/wrong_paths；QA 为 validation 批次、配置重复数和全部情境。按 DESIGN_V2_EXAMPLE 第4节审查，不要求未执行的 Docker 或历史生成结果。'
+        if early:
+            text = design.INSTRUCTIONS.split('先看 manifest.json')[0] + design.INSTRUCTIONS[design.INSTRUCTIONS.index('每题五项'): ] + '\n这是 Stage 1 编译后的早期审查；仅依据 compiled 和输入快照、公开底座审查同样五项。没有 QA 记录，不要求 QA 或 Docker 实测；不得因缺少这些后续证据判 unknown。列出每项全部问题。'
         opinions=(reviewer or design.invoke_cli)(bundle,attempt,text,design.schema(project.compiled, paths))
         save(attempt/'report.json',opinions)
         result=None
@@ -410,9 +413,11 @@ def review(project, *, reviewer=None):
     project.assert_inputs()
     if paths!=binding or any(design.file_hash(bundle/name)!=h or design.file_hash(files[name])!=h for name,h in binding.items()):
         raise ValueError('V2 design review evidence changed')
-    expected=dict(inputs=binding,manifest=digest(paths),report=digest(opinions),cases={c:dict(qa=qa[c]['qa_gate']['passed'],design=statuses[c],passed=qa[c]['qa_gate']['passed'] and statuses[c]=='pass') for c in qa})
+    expected=dict(inputs=binding,manifest=digest(paths),report=digest(opinions),cases={c:dict(qa=None if early else qa[c]['qa_gate']['passed'],design=statuses[c],passed=(early or qa[c]['qa_gate']['passed']) and statuses[c]=='pass') for c in qa})
     if result is not None and result!=expected: raise ValueError('V2 cached review changed')
     save(base/'decision.json',expected)
+    if early:
+        return expected
     # Keep raw QA immutable so the review binding stays stable.
     for case,row in expected['cases'].items():
         report=dict(json.loads(files[f'current/{case}/qa.json'].read_text()),codex_design_review=row['design'],passed=row['passed'])
