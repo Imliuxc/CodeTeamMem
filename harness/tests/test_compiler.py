@@ -1,5 +1,6 @@
 from copy import deepcopy
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 
@@ -95,6 +96,43 @@ def test_every_implementation_on_every_instance(inputs, design):
                 expected = answer(kernel, inputs['slot'], design['wrong_paths'][name], row['order'], c['world'])
             result = namespace['settle_return'](row['order'], c['world'])
             assert result == {'refund_goods': row['order']['paid_cents'], 'clawback': expected}
+
+
+def test_public_loader_preserves_old_order_week_for_reference(inputs, design):
+    load_order = runpy.run_path(
+        ROOT / 'domains/refund/repo_base/refunds/orders.py'
+    )['load_order']
+    order = load_order({
+        'id': 'f60245d1c768e9bc8f443a13',
+        'paid_cents': 9000,
+        'store_list_cents': 11000,
+        'settled_cents': 10000,
+        'frozen': True,
+        'created_week': 8,
+    })
+    namespace = {}
+    exec(compile(design['impls']['reference'], '<reference>', 'exec'), namespace)
+    result = namespace['settle_return'](order, design['contexts']['C1']['world'])
+    assert order['created_week'] == 8
+    assert result == {'refund_goods': 9000, 'clawback': 800}
+
+
+def test_reference_and_kernel_require_created_week(inputs, design):
+    order = {
+        'id': 'missing-week',
+        'paid_cents': 9000,
+        'store_list_cents': 9000,
+        'settled_cents': 9000,
+        'frozen': False,
+    }
+    namespace = {}
+    exec(compile(design['impls']['reference'], '<reference>', 'exec'), namespace)
+    context = design['contexts']['A']
+    with pytest.raises(KeyError, match='created_week'):
+        namespace['settle_return'](order, context['world'])
+    with pytest.raises(KeyError, match='created_week'):
+        load_kernel(inputs['slot']['_kernel_path'])(
+            order, context['world'], context['rule_state'], inputs['slot']['constants'])
 
 
 def test_only_pm_holds_content_fails(inputs):
