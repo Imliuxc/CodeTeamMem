@@ -3,6 +3,12 @@ alternatives:
   min_count: 3
   max_per_attribute: 3
 neutrality:
+  extra_terms: [等于门槛也追回, 费率调整, 周9]
+  concept_terms:
+    entity_fields.store_list_cents: [原标价]
+    entity_fields.settled_cents: [结算价]
+    world_vars.subsidy_active: [补贴]
+  team_decision_constants: [fee_change_week]
   field_description_forbidden_terms:
   - 停收
   - 保留计费

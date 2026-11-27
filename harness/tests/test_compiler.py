@@ -96,7 +96,7 @@ def test_field_descriptions_reject_rule_semantics(inputs, field, description, ex
 
 def test_field_description_scan_combines_all_configured_sources(inputs):
     inputs['domain']['entity_fields']['id'] = inputs['slot']['attributes']['boundary']['phrases']['le']
-    inputs['domain']['world_vars']['carrier_bills'] = '结算价是否可用'
+    inputs['domain']['world_vars']['carrier_bills'] = '等于门槛也追回'
     inputs['config']['neutrality']['field_description_forbidden_terms'].append('自定义泄漏')
     inputs['domain']['entity_fields']['created_week'] = '自定义泄漏'
     check = next(c for c in compile_design(**inputs)['static_check']['checks']

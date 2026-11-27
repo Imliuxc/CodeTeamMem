@@ -97,6 +97,10 @@ def compile_design(project, domain, recipe, slot, config, issue):
     description_check = check_field_descriptions(domain, slot, issue, config)
     report['checks'].append(description_check)
     report['passed'] = report['passed'] and description_check['passed']
+    from .public_text import scan_public_text
+    public_scan = scan_public_text(domain, slot, issue, config, ctx, events)
+    report['checks'].append(public_scan)
+    report['passed'] &= public_scan['passed']
     neutral = not any(word in issue['issue'].format(entry=slot['entry_point']) + issue.get('hint', '') for word in issue['forbidden_words'])
     report['checks'].append(dict(name='issue_neutral', passed=neutral))
     report['passed'] = report['passed'] and neutral
@@ -112,9 +116,11 @@ def check_field_descriptions(domain, slot, issue, config):
 
     for attribute, spec in slot.get('attributes', {}).items():
         for candidate in spec.get('values', []):
-            if isinstance(candidate, str):
+            if isinstance(candidate, str) and len(candidate) > 2 and candidate != slot.get('public_default', {}).get(attribute):
                 add(candidate, f'slot.attributes.{attribute}.values')
-        for phrase in spec.get('phrases', {}).values():
+        for candidate, phrase in spec.get('phrases', {}).items():
+            if candidate == slot.get('public_default', {}).get(attribute):
+                continue
             add(phrase, f'slot.attributes.{attribute}.phrases')
         for phrases in spec.get('exposure_phrases', {}).values():
             for phrase in phrases if isinstance(phrases, list) else [phrases]:
@@ -123,6 +129,9 @@ def check_field_descriptions(domain, slot, issue, config):
         add(str(term), 'issue.forbidden_words')
     for term in config.get('neutrality', {}).get('field_description_forbidden_terms', []):
         add(term, 'construction.neutrality.field_description_forbidden_terms')
+
+    for term in config.get('neutrality', {}).get('extra_terms', []):
+        add(term, 'construction.neutrality.extra_terms')
 
     fields = {}
     for group in ('entity_fields', 'world_vars'):
