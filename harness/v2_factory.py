@@ -1,5 +1,6 @@
 """Five-stage V2 controller with reviewed history locks and formal measurement."""
 from datetime import datetime, timezone
+from pathlib import Path
 from uuid import uuid4
 
 from .budget_guard import BudgetGuard
@@ -21,6 +22,9 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
     state = read(state_path) if state_path.exists() else None
     factory = Factory(state, stages=5, case_id=project.spec['id'], execution=project.execution)
     cases = project.spec['cases']
+    replay_stage2_from = unused.pop('replay_stage2_from', None)
+    if replay_stage2_from is not None and stage != 2:
+        raise ValueError('Stage 2 replay source requires --stage 2')
     tokenizer = tokenizer or Utf8BoundTokenizer()
     run_id = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')+'-'+uuid4().hex[:8]
     archive = project.out/'batches'/run_id
@@ -68,7 +72,7 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
             project.require_models()
             if stage == 2 and provider.model != backbone_config(project.config)['model']:
                 raise ValueError('Gate 2 requires the admission backbone')
-        if provider is None:
+        if provider is None and replay_stage2_from is None:
             models = project.require_models()
             provider = (provider_for_backbone(project.config, enabled=True,
                          temperature=project.config['qa']['temperature']) if stage == 2 else
@@ -92,7 +96,20 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
             # Limits belong to the V2 construction plan, not frozen execution policy.
             def run_case(case, guard):
                 if stage == 2:
-                    report = v2_qa.calibrate(project, case, provider, tokenizer, guard)
+                    if replay_stage2_from is None:
+                        report = v2_qa.calibrate(project, case, provider, tokenizer, guard)
+                    else:
+                        source = Path(replay_stage2_from).resolve()
+                        if source.is_dir():
+                            source = source/'cases'/case/'stage2_qa.json'
+                        elif len(cases) != 1:
+                            raise ValueError('multi-case Stage 2 replay requires an artifact directory')
+                        source_report = read(source)
+                        report = v2_qa.recompute(project, case, source_report)
+                        report['replay_source'] = dict(
+                            path=str(source), records=digest(source_report['records']))
+                        save(project.case_dir(case)/'stage2_qa.json', report)
+                        save(project.case_dir(case)/'stage2_report.json', report)
                 else:
                     report = v2_coding.stage3(project,case,provider,tokenizer,guard,
                                              sandbox_factory=sandbox_factory)

@@ -103,3 +103,5 @@ QA门禁通过后才调用原有Codex五项设计审查；本轮仅准入模型Q
 负对照最坏情况不再把所有 `parse_error` 无条件视为可能整批全对。仅用于上界的宽松恢复器从最后一个完整 FINAL-like 块中提取 `result` JSON；它不参与严格准确率判分。若无块或 JSON 无法恢复，仍保守认为可能全对；若可恢复，只有全部预期 ID 都存在且所有可恢复的预期 ID 值都严格正确时，才计为可能 whole-context exact。prior 逐实例上界同理：可恢复时，缺失或值错的实例不能计为可能正确。`parse_error` 在所有准确率指标中仍是失败，分母、Gate 阈值和原始回答均不变。
 
 例：`B/single_role:dev_infra_ops` 的最终 JSON 只列出 4 个预期 ID 中的 3 个，缺少 `605bc6b99c98f4999534ae03`（预期 800），因此 whole-context exact 已不可能，不再把该条加入整批全对上界。
+
+已有完整 Stage 2 原始证据可用 `--action run --stage 2 --replay-stage2-from <stage2_qa.json|旧artifact目录>` 在当前指纹重放。该入口调用 `recompute()` 重新严格解析和计分，复制但不改写来源 `records`，不构造或调用 QA provider；QA Gate 通过后仍按原流程执行 Codex 五项设计审查。

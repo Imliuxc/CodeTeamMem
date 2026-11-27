@@ -85,9 +85,12 @@ def main(argv):
     parser.add_argument('--budget', type=int)
     parser.add_argument('--workers', type=int, choices=[1,2], default=2)
     parser.add_argument('--approve')
+    parser.add_argument('--replay-stage2-from', type=Path,
+                        help='existing Stage 2 QA JSON or artifact directory; replays raw answers without QA calls')
     args = parser.parse_args(argv)
     project = V2Project(args.project)
     result = run_project(project, args.action, stage=args.stage, budget=args.budget,
-                         workers=args.workers, approval=args.approve)
+                         workers=args.workers, approval=args.approve,
+                         replay_stage2_from=args.replay_stage2_from)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return result

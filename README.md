@@ -306,3 +306,5 @@ QA门禁通过后才调用原有Codex五项设计审查；本轮仅准入模型Q
 
 ## Round 6（2026-11-27 项目负责人已决定）
 Stage 2 负对照最坏上界改为“可恢复内容相容”：宽松恢复器只用于上界，从最后完整 FINAL-like 块提取 `result` JSON。若无法恢复，`parse_error` 仍保守计为可能整批全对；若可恢复，任一预期 ID 缺失或任一可恢复值错误，都不得计为可能 whole-context exact。prior 逐实例上界同样不把已恢复的缺失/错值实例计为可能正确。严格准确率判分完全不变，所有 `parse_error` 仍计0分并保留固定分母。例：`B/single_role:dev_infra_ops` 最终 JSON 只有 3/4 个 ID，缺 `605bc6b99c98f4999534ae03`（预期 800），因此整批全对已不可能。
+
+对已有完整原始回答，`factory --action run --stage 2 --replay-stage2-from <stage2_qa.json|旧artifact目录>` 仅重放原始 `records`、重算 QA Gate 并在通过后执行原 Codex 设计审查；不调用 QA provider，不改写来源记录。

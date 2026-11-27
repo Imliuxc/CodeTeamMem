@@ -7,7 +7,9 @@ import yaml
 
 from benchmark4.harness.compiler import ROOT, load_kernel
 from benchmark4.harness import v2_qa
+from benchmark4.harness.budget_guard import BudgetGuard
 from benchmark4.harness.stage1_design_review import CHECKS
+from benchmark4.harness.stage1_provider import Utf8BoundTokenizer
 from benchmark4.harness.v2_project import V2Project
 from benchmark4.harness.v2_factory import run_project
 from benchmark4.harness.tests.test_v2_coding import mock_workspace
@@ -81,3 +83,51 @@ def test_compiled_project_stages_one_to_three(tmp_path):
     compiled.write_text('{}')
     with pytest.raises(ValueError,match='evidence changed'):
         run_project(project,'check')
+
+
+def test_stage2_pipeline_replays_existing_raw_without_provider_calls(tmp_path):
+    target=tmp_path/'refund_v2'
+    shutil.copytree(ROOT/'datasets/refund_v2',target,ignore=shutil.ignore_patterns('cases','artifacts','__pycache__'))
+    config=yaml.safe_load((ROOT/'harness/construction.yaml').read_text())
+    config['prior_probe']['runs']=2
+    config['qa']['repeats']=1
+    config_path=tmp_path/'construction.yaml'
+    config_path.write_text(yaml.safe_dump(config))
+    project=V2Project(target/'project.yaml',construction=config_path)
+    case='clawback_01'
+    run_project(project,'check')
+    expected={v2_qa.prompt(item):item for item in v2_qa.items(project,case)}
+    calls=[]
+    prior_calls={}
+    def source_provider(text, *, max_output):
+        item=expected[text]
+        correct=item['regime'] in ('full_facts','oracle_rule')
+        values={key:value if correct else value+123 for key,value in item['expected'].items()}
+        if item['regime']=='prior_probe':
+            prior_calls[text]=prior_calls.get(text,0)+1
+            slot=project.inputs[case]['slot']
+            kernel=load_kernel(slot['_kernel_path'])
+            params={**slot['public_default'],
+                    'on_stop':'keep_all' if prior_calls[text]%2 else 'all_zero'}
+            values={order['id']:kernel(order,item['snapshot']['world'],params,slot['constants'])
+                    for order in item['snapshot']['items']}
+        return dict(text='<FINAL>'+json.dumps({'result':values})+'</FINAL>',usage_tokens=1)
+    source=v2_qa.calibrate(project,case,source_provider,Utf8BoundTokenizer(),
+                           BudgetGuard(1000000,enabled=True))
+    source_path=tmp_path/'source-stage2.json'
+    source_path.write_text(json.dumps(source))
+    def forbidden_provider(*args,**kwargs):
+        calls.append(1)
+        raise AssertionError('QA provider must not be called during replay')
+    def reviewer(bundle, attempt, prompt, schema):
+        return {case:dict(checks={key:dict(status='pass',finding='mock replay review',
+                    source=f'compiled/{case}/skeleton.json',locator='k01') for key in CHECKS},
+                    confirmed='mock only',hypothesis='none',next_change='none',later='real review')}
+    result=run_project(project,'run',stage=2,provider=forbidden_provider,reviewer=reviewer,
+                       budget=1000000,workers=1,approval=project.version,
+                       replay_stage2_from=source_path)
+    assert calls==[] and result['state']['stage']==2
+    saved=json.loads((project.case_dir(case)/'stage2_qa.json').read_text())
+    assert saved['records']==source['records']
+    assert saved['replay_source']['path']==str(source_path.resolve())
+    assert saved['budget_accounted_tokens']==source['budget_accounted_tokens']
