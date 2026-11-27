@@ -48,7 +48,7 @@ validation、qa、hidden 各自检查全部情境：逐属性的每对取值，�
 每条 premise 的 `fallback_override_text_by_attribute` 必须恰好覆盖 `governs` 中的全部属性。每个声明都必须逐字出现在 `fallback_public_text`，并明确包含“团队”及“不再适用/失效/作废/被覆盖”之一；否则静态检查 `premise_fallback_overrides_team_convention` 失败。这是结构化声明与公开文本的一致性机械检查，不声称理解任意自然语言同义改写。
 C1 最小配方修改：carrier_bills 从 true 改为 false，同时保留 subsidy_active=false 的实付回退。旧 C1 的 QA 单角色已持有唯一未知的 boundary=le，会被新检查拒绝；新 C1 还需 ops 的 on_stop=frozen_keep，因此需要跨角色。停收情境中冻结单仍可检验 basis、boundary，tested_points 不再只保留 on_stop。
 
-Round 11 补充：回退公开文本不再整句豁免泄漏扫描，只能点名 governed attribute 而不能出现非公开默认候选值。带 scope 的 decide 事件建立首次可表达周次；之前事件的 must_express/diff/text/log 命中 scope、`*_change_week` 或周次 token 即失败。premise 可用 `history_text` 表达只供历史的关系解释，不替换 Stage 2 gold 使用的结构化 `text`。
+Round 11 补充：回退公开文本不再整句豁免泄漏扫描，只能点名 governed attribute 而不能出现非公开默认候选值。带 scope 的 decide 事件建立首次可表达周次；之前事件的 must_express/diff/text/log 命中 scope、`*_change_week` 或周次 token 即失败。Round 13 起 premise 不再分设 `history_text`；history premise 与 Stage 2/Oracle gold 共用 slot `premises.<id>.text`，`premise_text_single_source` 逐字检查。repo_base 及 tests_base 同时对团队决策常量数值与非公开默认数值候选做整词泄漏扫描。
 
 
 ## Round 7（2026-11-27 项目负责人已决定）

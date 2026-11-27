@@ -357,3 +357,7 @@ Stage 2 正式参照档 `oracle_rule` 与 `full_facts` 使用 `stage2.reference_
 ## Round 12（2026-11-27 项目负责人已决定）
 
 SPEC 要求 E2/E3 公开写出明确的常规默认回退；因此 C1 的公开回退值“实付”不算泄题，只有团队值、旧版值或被否决值出现在公开文本中才算泄题。C1 的团队记忆点分母为 MP2–MP5，回退后的 basis 另以 `public_fallback` 诊断，不计为 MP1。补贴业务关系与原标价选择分别由运维日志和后端提案表达，每事件暴露上限和每情境单角色不足门禁不变。四个实例集的 order 业务元组在全部情境中全局不重复，不再用 context 区分同一元组。数据来源、分母、边界与不可用证据处理见 `harness/V2_NOTES.md` Round 12；旧 artifacts 不回写。
+
+## Round 13（2026-11-27 项目负责人已决定）
+
+公开 repo_base/tests_base 样例使用中性值，clawback 的 `created_week` 样例由 9 改为 3。泄漏扫描在全部公开 surface 基础上，额外检查 repo_base 源码与测试中的团队决策常量数值以及非公开默认数值候选；clawback 的负例为 9/600/500/200/100。premise 文案以 slot `premises.<id>.text` 为唯一来源，history premise、`gold.key_premise` 和 Oracle timeline gold 必须一致；静态检查不一致即失败。早审/后审 finding 必须标记 blocking 或 advisory；blocking 仅限无记忆可作答的公开/QA 泄漏，或使预期答案有歧义/错误的缺陷。只有 blocking 阻断 Gate，advisory 仍完整记录到 decision 和 Stage 2 report。详细分母、边界及事实/推断区分见 `harness/V2_NOTES.md` Round 13。

@@ -14,15 +14,26 @@ from benchmark4.harness.stage1_provider import Utf8BoundTokenizer
 
 
 def opinion(status='pass'):
+    severity = 'blocking' if status == 'fail' else 'advisory'
     return {'c': dict(checks={k: dict(status=status, findings=[
-        dict(source='compiled/c/skeleton.json', locator='k01', finding='第一个问题'),
-        dict(source='compiled/c/skeleton.json', locator='k02', finding='第二个问题')]) for k in CHECKS},
+        dict(source='compiled/c/skeleton.json', locator='k01', finding='第一个问题', severity=severity),
+        dict(source='compiled/c/skeleton.json', locator='k02', finding='第二个问题', severity=severity)]) for k in CHECKS},
         confirmed='mock', hypothesis='none', next_change='none', later='QA')}
 
 
-@pytest.mark.parametrize('status', ['pass', 'fail', 'unknown'])
+@pytest.mark.parametrize('status', ['pass', 'fail'])
 def test_multiple_findings(status):
     assert validate_opinions(['c'], opinion(status), {'compiled/c/skeleton.json': 'hash'}) == {'c': status}
+
+
+def test_review_severity_controls_gate_and_status_must_match():
+    advisory = opinion('pass')
+    assert validate_opinions(['c'], advisory, {'compiled/c/skeleton.json': 'hash'}) == {'c': 'pass'}
+    blocking = opinion('fail')
+    assert validate_opinions(['c'], blocking, {'compiled/c/skeleton.json': 'hash'}) == {'c': 'fail'}
+    advisory['c']['checks']['roles']['status'] = 'fail'
+    with pytest.raises(ValueError, match='status must match blocking'):
+        validate_opinions(['c'], advisory, {'compiled/c/skeleton.json': 'hash'})
 
 
 def test_review_instructions_treat_public_fallback_as_public_in_early_and_post_review():
@@ -30,6 +41,8 @@ def test_review_instructions_treat_public_fallback_as_public_in_early_and_post_r
     early = INSTRUCTIONS.split('先看 manifest.json')[0] + INSTRUCTIONS[INSTRUCTIONS.index('每题五项'):]
     assert policy in INSTRUCTIONS
     assert policy in early
+    assert 'blocking 仅限两类' in INSTRUCTIONS
+    assert 'advisory 仍必须如实记录，但不阻断流程' in early
 
 
 def test_invalid_second_source():
@@ -67,6 +80,23 @@ def test_fallback_override_cannot_hide_team_candidate_phrase_or_value_token():
         assert not result['passed']
         assert any(hit['file'] == 'contexts.json:C1.public_text_added' and hit['term'] == leaked
                    for hit in result['detail']['hits'])
+
+
+@pytest.mark.parametrize('literal', ['9', '600', '500', '200', '100'])
+def test_repo_base_numeric_literal_leaks(tmp_path, literal):
+    i = load_inputs(ROOT/'datasets/refund_v2/project.yaml', 'clawback_01')
+    domain = tmp_path/'refund'
+    kernel = domain/'kernels/clawback.py'
+    public = domain/'repo_base/tests_base/test_interface.py'
+    kernel.parent.mkdir(parents=True)
+    public.parent.mkdir(parents=True)
+    kernel.write_text('def evaluate(*args): return 0\n')
+    public.write_text(f"order = {{'created_week': {literal}}}\n")
+    i['slot']['_kernel_path'] = str(kernel)
+    result = scan_public_text(i['domain'], i['slot'], i['issue'], i['config'], {})
+    assert not result['passed']
+    assert any(hit['file'] == 'repo_base/tests_base/test_interface.py' and hit['term'] == literal
+               for hit in result['detail']['hits'])
 
 
 @pytest.mark.parametrize('malformed', [False, True])

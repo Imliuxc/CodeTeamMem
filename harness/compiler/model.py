@@ -124,7 +124,7 @@ def skeleton(recipe, project, domain, slot, line, instances):
                                may_reference={'symbols': [slot['entry_point']], 'entities': []}, **extra))
         if 'premise' in e:
             premise = slot['premises'][e['premise']]
-            add(e['premise_by'], 'premise', premise.get('history_text', premise['text']), e['premise_carrier'])
+            add(e['premise_by'], 'premise', premise['text'], e['premise_carrier'])
         if 'evidence_by' in e:
             add(e['evidence_by'], 'evidence', e.get('evidence_text', '门槛处的订单需要核对处理边界'), 'log')
         if e['op'] in ('decide', 'propose'):

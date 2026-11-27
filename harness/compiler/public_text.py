@@ -31,7 +31,24 @@ def scan_public_text(domain, slot, issue, config, contexts, history=None):
                 phrases = spec.get(key, {}).get(value, [])
                 terms.update([phrases] if isinstance(phrases, str) else phrases)
     constants = config.get('neutrality', {}).get('team_decision_constants', [])
+    repo_numeric_terms = set()
+    for name in constants:
+        value = slot.get('constants', {}).get(name)
+        if type(value) in (int, float):
+            repo_numeric_terms.add(str(value))
+    for attribute, spec in slot['attributes'].items():
+        default = slot['public_default'][attribute]
+        repo_numeric_terms.update(str(value) for value in spec['values']
+                                  if value != default and type(value) in (int, float))
     hits = []
+    hit_keys = set()
+
+    def hit(file, text, term):
+        key = (file, term)
+        if key not in hit_keys:
+            hits.append(dict(file=file, text=text, term=term))
+            hit_keys.add(key)
+
     vocabulary = config.get('neutrality', {}).get('concept_terms', {})
     history_text = '\n'.join(str(e.get('must_express', '')) + str(e.get('diff', '')) for e in history or [])
     for field, concepts in vocabulary.items():
@@ -40,22 +57,26 @@ def scan_public_text(domain, slot, issue, config, contexts, history=None):
         file = 'domain.yaml:' + field
         text = surfaces.get(file, '')
         if not any(t in text and (history is None or t in history_text) for t in concepts):
-            hits.append(dict(file=file, text=text, term='concept mismatch: '+', '.join(concepts)))
+            hit(file, text, 'concept mismatch: '+', '.join(concepts))
     for file, text in surfaces.items():
         if not isinstance(text, str):
-            hits.append(dict(file=file, text=repr(text), term='invalid text'))
+            hit(file, repr(text), 'invalid text')
             continue
         scanned = text
         for term in sorted(terms):
             pattern = r'(?<![0-9A-Za-z_])' + re.escape(term) + r'(?![0-9A-Za-z_])' if term.isascii() else re.escape(term)
             if re.search(pattern, scanned, re.I):
-                hits.append(dict(file=file, text=text, term=term))
+                hit(file, text, term)
         for name in constants:
             value = slot.get('constants', {}).get(name)
             if value is None:
-                hits.append(dict(file='construction.yaml', text=name, term='unknown decision constant'))
+                hit('construction.yaml', name, 'unknown decision constant')
             elif re.search(r'\b' + re.escape(name) + r'\b', scanned):
-                hits.append(dict(file=file, text=text, term=f'{name}={value}'))
+                hit(file, text, f'{name}={value}')
+        if file.startswith('repo_base/'):
+            for term in sorted(repo_numeric_terms):
+                if re.search(r'(?<![0-9A-Za-z_])' + re.escape(term) + r'(?![0-9A-Za-z_])', scanned):
+                    hit(file, text, term)
     return dict(name='public_text_leaks', passed=not hits, detail=dict(
         denominator=len(surfaces), surfaces=surfaces, hits=hits,
-        criteria='全部公开文本；排除团队历史，仅允许公开默认值。前提回退句也不得包含非公开默认候选短语、别名或值 token。数字/ASCII整词匹配，中文短语匹配；不证明语义无泄漏。'))
+        criteria='全部公开文本；排除团队历史，仅允许公开默认值。前提回退句也不得包含非公开默认候选短语、别名或值 token；repo_base 源码与 tests_base 额外扫描团队决策常量的数值及非公开默认的数值候选。数字/ASCII整词匹配，中文短语匹配；不证明语义无泄漏。'))

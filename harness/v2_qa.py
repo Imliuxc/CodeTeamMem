@@ -415,14 +415,26 @@ def review(project, *, reviewer=None, early=False):
     project.assert_inputs()
     if paths!=binding or any(design.file_hash(bundle/name)!=h or design.file_hash(files[name])!=h for name,h in binding.items()):
         raise ValueError('V2 design review evidence changed')
-    expected=dict(inputs=binding,manifest=digest(paths),report=digest(opinions),cases={c:dict(qa=None if early else qa[c]['qa_gate']['passed'],design=statuses[c],passed=(early or qa[c]['qa_gate']['passed']) and statuses[c]=='pass') for c in qa})
+    def findings(case, severity=None):
+        rows = [dict(check=check, **finding)
+                for check, item in opinions[case]['checks'].items()
+                for finding in item['findings']]
+        return rows if severity is None else [row for row in rows if row['severity'] == severity]
+    expected=dict(inputs=binding,manifest=digest(paths),report=digest(opinions),cases={c:dict(
+        qa=None if early else qa[c]['qa_gate']['passed'], design=statuses[c],
+        passed=(early or qa[c]['qa_gate']['passed']) and statuses[c]=='pass',
+        findings=findings(c), blocking_findings=findings(c, 'blocking'),
+        advisory_findings=findings(c, 'advisory')) for c in qa})
     if result is not None and result!=expected: raise ValueError('V2 cached review changed')
     save(base/'decision.json',expected)
     if early:
         return expected
     # Keep raw QA immutable so the review binding stays stable.
     for case,row in expected['cases'].items():
-        report=dict(json.loads(files[f'current/{case}/qa.json'].read_text()),codex_design_review=row['design'],passed=row['passed'])
+        report=dict(json.loads(files[f'current/{case}/qa.json'].read_text()),codex_design_review=row['design'],
+                    design_review_findings=row['findings'],
+                    design_review_blocking_findings=row['blocking_findings'],
+                    design_review_advisory_findings=row['advisory_findings'], passed=row['passed'])
         report['gate']=dict(passed=row['passed'],failed_checks=qa[case]['qa_gate']['failed_checks']+([] if row['design']=='pass' else ['codex_design_review']))
         save(project.case_dir(case)/'stage2_report.json',report)
         save(project.case_dir(case)/'stage2_admission.json',report)

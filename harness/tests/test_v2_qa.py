@@ -299,8 +299,10 @@ def test_review_source_enum_is_single_manifest_path():
     from benchmark4.harness.stage1_design_review import schema
     paths={'compiled/a.json':'hash', 'current/qa.json':'hash'}
     result=schema(['case'], paths)
-    source=result['properties']['case']['properties']['checks']['properties']['roles']['properties']['findings']['items']['properties']['source']
+    properties=result['properties']['case']['properties']['checks']['properties']['roles']['properties']['findings']['items']['properties']
+    source=properties['source']
     assert source=={'type':'string','enum':sorted(paths)}
+    assert properties['severity']=={'type':'string','enum':['blocking','advisory']}
 
 
 def test_single_role_includes_own_code_events(project):

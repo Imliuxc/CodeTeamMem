@@ -431,3 +431,9 @@ Round 10 早审的六类结构问题按上述检查清单收口：回退文本�
 - 前提失效情境的 `tested_points` 排除已被公开回退接管的 governed attributes 记忆点。C1 不再测 MP1，而测 MP2–MP5；可辨识 basis 的实例诊断标签为 `public_fallback`，不伪装成团队记忆点。C1 的错路门禁仍覆盖 `team_rule_ignore_premise` 和 `over_reaction`，并按行为等价类计数。
 - 前提说明拆分给不同角色：`dev_infra_ops` 的 premise 日志只说“实付金额已扣掉平台补贴，按实付判断会受补贴影响；补贴活动结束后就不存在这个问题”，不含团队值；`dev_backend` 的 e2 proposal 说“按自营商品原标价判断，原标价不受补贴影响”。事件暴露上限和每情境单角色不足检查不变。
 - 实例隔离改为全局：分母是 history/validation/qa/hidden 的全部生成行，唯一键为 `order` 除 `id` 外的全部业务字段，不再把 context 放入键。任意集合或情境间都不得复用同一业务元组；候选池不足时扩大可配置 `instances.amount_offsets`，不降低其他门禁。
+
+## Round 13（2026-11-27 项目负责人已决定）
+
+- 公开 `repo_base` 及 `tests_base` 样例只使用中性值；例如接口样例的 `created_week` 从私有分界 9 改为 3。公开文本泄漏扫描对 repo_base 源码与测试中的数字字面量额外检查：任一 `team_decision_constants` 的值，以及该 slot 非公开默认的数值候选（clawback 为 600/500/200/100），命中即失败。分母是 public scan 已枚举的全部公开 surface；这是字面检查，未命中不证明语义中立。
+- premise 文案只在 slot `premises.<id>.text` 定义一次。`gold.key_premise`、Oracle 使用的 timeline gold 和历史 premise 事件均从该字段生成，并用 `premise_text_single_source` 逐字核对。clawback 统一表述为“实付金额已扣掉平台补贴，按实付判断会受补贴影响；补贴活动结束后就不存在这个问题”；k08 与 gold 语义和字面一致。
+- 早审与 QA 后审的每条 finding 都必须标注 `severity: blocking | advisory`。blocking 仅限：(a) 团队/非公开默认值泄漏到公开或 QA 输入，使无团队记忆也能作答；(b) 预期答案因设计缺陷而有歧义或错误。检查项只在至少一条 blocking finding 时失败；advisory 原样记录并列入报告，但不阻断流程。source/locator 校验保持严格。

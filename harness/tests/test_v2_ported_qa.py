@@ -119,13 +119,14 @@ def test_evidence_pause_does_not_retry_or_charge_failure():
     assert calls==[1] and f.state['failures']=={} and f.state['status']=='EVIDENCE_INSUFFICIENT'
 
 
-@pytest.mark.parametrize('criterion,status', [('necessity','fail'),('roles','fail'),('rule_sources','unknown')])
-def test_review_requires_each_axis_and_real_citation(criterion,status):
+@pytest.mark.parametrize('criterion', ['necessity', 'roles', 'rule_sources'])
+def test_review_requires_each_axis_and_real_citation(criterion):
     from benchmark4.harness.stage1_design_review import CHECKS,validate_opinions
-    opinion=dict(checks={k:dict(status='pass', findings=[dict(finding='mock', source='compiled/c/skeleton.json', locator='k01')]) for k in CHECKS},confirmed='mock',hypothesis='mock',next_change='mock',later='mock')
-    opinion['checks'][criterion]['status']=status
+    opinion=dict(checks={k:dict(status='pass', findings=[dict(finding='mock', source='compiled/c/skeleton.json', locator='k01', severity='advisory')]) for k in CHECKS},confirmed='mock',hypothesis='mock',next_change='mock',later='mock')
+    opinion['checks'][criterion]['status']='fail'
+    opinion['checks'][criterion]['findings'][0]['severity']='blocking'
     paths={'compiled/c/skeleton.json':'hash'}
-    assert validate_opinions(['c'],{'c':opinion},paths)['c']==status
+    assert validate_opinions(['c'],{'c':opinion},paths)['c']=='fail'
     opinion['checks'][criterion]['findings'][0]['source']='missing.json'
     with pytest.raises(ValueError):validate_opinions(['c'],{'c':opinion},paths)
 
@@ -146,7 +147,7 @@ def test_project_negative_control_pause_keeps_raw_and_never_retries(tmp_path):
         assert not list(bundle.glob('current/*/qa.json'))
         from benchmark4.harness.stage1_design_review import CHECKS
         return {'clawback_01': dict(checks={key: dict(status='pass', findings=[dict(
-            finding='mock early evidence', source='compiled/clawback_01/skeleton.json', locator='k01')])
+            finding='mock early evidence', source='compiled/clawback_01/skeleton.json', locator='k01', severity='advisory')])
             for key in CHECKS}, confirmed='mock', hypothesis='none', next_change='none', later='QA')}
 
     for _ in range(2):

@@ -10,6 +10,28 @@ def check(recipe, project, domain, slot, config, line, ctx, paths, rows, events)
     def add(name, passed, detail=None):
         checks.append(dict(name=name, passed=bool(passed), detail=detail))
     attrs = slot['attributes']
+    premise_names = list(dict.fromkeys(
+        point['premise'] for point in line['memory_points'].values() if 'premise' in point
+    ))
+    expected_premise = '；'.join(slot['premises'][name]['text'] for name in premise_names)
+    premise_events = [event for event in events if event['purpose'] == 'premise']
+    premise_sources = {
+        change['id']: slot['premises'][change['premise']]['text']
+        for change in recipe['evolution_chain'] if 'premise' in change
+    }
+    premise_detail = dict(
+        expected=expected_premise,
+        gold=line['gold']['key_premise'],
+        events=[dict(event_id=event['event_id'], source=event['source'], text=event['must_express'],
+                     expected=premise_sources.get(event['source'])) for event in premise_events],
+        criteria='gold.key_premise 与历史 premise 事件必须逐字来自同一 slot premises.<id>.text。',
+    )
+    add('premise_text_single_source',
+        line['gold']['key_premise'] == expected_premise
+        and len(premise_events) == len(premise_sources)
+        and all(event['source'] in premise_sources
+                and event['must_express'] == premise_sources[event['source']]
+                for event in premise_events), premise_detail)
     premise_fallbacks = {}
     for name, premise in slot['premises'].items():
         governed = premise.get('governs', [])

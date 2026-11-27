@@ -409,15 +409,20 @@ def test_history_has_no_scope_before_its_introduction(inputs, design):
     assert any(hit['event_id'] == e1['event_id'] and hit['introduced_week'] == 9 for hit in check['detail']['hits'])
 
 
-def test_premise_relation_is_history_only(inputs, design):
+def test_premise_text_has_one_slot_source_for_history_and_gold(inputs, design):
     explanation = '实付金额已扣掉平台补贴，按实付判断会受补贴影响；补贴活动结束后就不存在这个问题'
     premise = next(e for e in design['skeleton'] if e['purpose'] == 'premise')
+    assert inputs['slot']['premises']['P_subsidy']['text'] == explanation
     assert premise['must_express'] == explanation
+    assert design['timeline']['gold']['key_premise'] == explanation
+    check = next(c for c in design['static_check']['checks'] if c['name'] == 'premise_text_single_source')
+    assert check['passed'] and check['detail']['gold'] == check['detail']['expected']
     proposal = next(e for e in design['skeleton'] if e['source'] == 'e2' and e['purpose'] == 'propose')
     assert proposal['role'] == 'dev_backend'
     assert proposal['must_express'] == '按自营商品原标价判断，原标价不受补贴影响'
     assert all(explanation not in c.get('public_text_added', '') for c in design['contexts'].values())
-    assert explanation not in str(design['timeline']['gold'])
+    premise['must_express'] += '（改写）'
+    assert 'premise_text_single_source' in failed(recheck(inputs, design))
 
 
 def test_noise_rotates_configured_topics_roles_and_similarity(inputs, design):

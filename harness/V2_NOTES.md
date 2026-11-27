@@ -153,3 +153,9 @@ Stage 2 参照档 `oracle_rule` 与 `full_facts` 使用 `stage2.reference_repeat
 - 前提失效的 `tested_points` 仅统计仍由历史团队规则支配的属性。C1 排除 governed basis 的 MP1，固定为 MP2–MP5；能区分 basis 的实例仍进入诊断分母，但标签为 `public_fallback`。这是“应用公开默认”的行为诊断，不记为记忆恢复。C1 仍检查 `team_rule_ignore_premise` 和 `over_reaction`；错路的分母是各集合、各适用情境中行为等价类的原始实例 witness，不数 aliases。
 - 前提关系证据分角色：k08/`dev_infra_ops` 日志说明实付受补贴影响及何时解除，不提团队取值；e2/`dev_backend` proposal 说明原标价不受补贴影响。`max_memory_points_per_event=1` 仍扫描实际文本；`per_context_single_role_insufficient` 仍以全部情境×全部角色为分母，任一角色在任一情境无反例即失败。
 - 实例隔离改为全局去重。数据来源是当前编译的 history/validation/qa/hidden 全部行，分母是四集合合计行数；键是不含 `id` 的全部 order 业务字段，不含 context。任意两行相同即拒绝，即使它们集合或情境不同；缺失、无可用候选或模糊键不作通过推断，而是编译失败并要求扩大 `amount_offsets`。静态报告同时给出 total、unique IDs、unique business tuples、by-set 和 collisions，未命中只能证明该有限生成集内无重复。
+
+## Round 13（2026-11-27 项目负责人已决定）
+
+- 公开样例不得复用团队决策常量或该 slot 的非默认数值候选。clawback 接口样例的 `created_week=9` 改为中性 `3`；public-text scan 在原全部公开 surface 分母上，对 repo_base 源码和 tests_base 额外扫描 `team_decision_constants` 的数值以及非 public-default 数值候选（本 slot 为 600/500/200/100）。ASCII/数字按整词匹配；扫描命中是事实，“可被利用作答”仍需审查判断。
+- slot premise 是 premise 文案唯一来源：`gold.key_premise` 和 skeleton premise 事件均逐字使用 `premises.<id>.text`。静态检查 `premise_text_single_source` 的分母为 timeline 中被 memory point 引用的 premise 及 recipe 生成的全部 premise 事件；gold 或任一事件不等于 slot text 即失败。clawback 不再保留单独 `history_text`。
+- 早审和后审共用严格 schema：每条 finding 须有 `severity`。blocking 只能是公开/QA 泄漏使无记忆可作答，或预期答案有歧义/错误；其余为 advisory。检查 status 必须与是否存在 blocking 一致，仅 advisory 时 Gate 通过。decision 和 Stage 2 report 分别保留全部、blocking 与 advisory findings；路径必须是 manifest 单一精确 source，locator 非空，不放宽证据验证。
