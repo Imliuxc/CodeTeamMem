@@ -177,6 +177,13 @@ budgets:
   per_case: {}
 stage2:
   early_review: true
+  smoke:
+    oracle_rule: 1
+    full_facts: 1
+    prior_probe: 5
+    single_role: 1
+    parse_error_max: 0.1
+    oracle_per_instance_min: 0.8
   single_role_repeats: 6
   gate_scoring: per_instance
 

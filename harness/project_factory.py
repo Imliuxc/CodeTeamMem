@@ -80,7 +80,7 @@ def main(argv):
     from .v2_factory import run_project
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project', required=True, type=Path)
-    parser.add_argument('--action', choices=['check','preflight','review','run','lock'], default='check')
+    parser.add_argument('--action', choices=['check','preflight','review','run','lock','smoke'], default='check')
     parser.add_argument('--stage', type=int, choices=range(1,6))
     parser.add_argument('--budget', type=int)
     parser.add_argument('--workers', type=int, choices=[1,2], default=2)

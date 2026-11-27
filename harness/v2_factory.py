@@ -58,6 +58,25 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
             if not all(r['passed'] for r in results.values()):
                 raise ValueError('V2 Docker self-check failed; see preflight.json')
             return results
+        if action == 'smoke':
+            if stage != 2 or type(budget) is not int or budget < 1:
+                raise ValueError('smoke requires --stage 2 and positive --budget')
+            if not all(d['static_check']['passed'] for d in project.compiled.values()):
+                raise ValueError('Smoke requires passing compile')
+            if project.config.get('stage2', {}).get('early_review', False):
+                early = v2_qa.review(project, reviewer=reviewer, early=True)
+                if not all(row['passed'] for row in early['cases'].values()):
+                    raise ValueError('Early design review failed; smoke not started')
+            from . import v2_smoke
+            from .v2_project import stage_budget
+            if provider is None:
+                project.require_models()
+                provider = provider_for_backbone(project.config, enabled=True,
+                                                temperature=project.config['qa']['temperature'])
+            limit, _ = stage_budget(project.config, 2, budget)
+            guard = BudgetGuard(limit, enabled=True)
+            return {case: v2_smoke.run(project, case, provider, tokenizer, guard,
+                    project.out/'smoke_runs'/run_id/(case+'.json')) for case in cases}
         if action == 'review':
             if reviewer is None:
                 project.require_models()
