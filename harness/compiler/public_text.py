@@ -30,7 +30,6 @@ def scan_public_text(domain, slot, issue, config, contexts, history=None):
             for key in ('phrases', 'exposure_phrases'):
                 phrases = spec.get(key, {}).get(value, [])
                 terms.update([phrases] if isinstance(phrases, str) else phrases)
-    overrides = [p.get('fallback_public_text', '') for p in slot.get('premises', {}).values()]
     constants = config.get('neutrality', {}).get('team_decision_constants', [])
     hits = []
     vocabulary = config.get('neutrality', {}).get('concept_terms', {})
@@ -47,11 +46,6 @@ def scan_public_text(domain, slot, issue, config, contexts, history=None):
             hits.append(dict(file=file, text=repr(text), term='invalid text'))
             continue
         scanned = text
-        # Only the exact mandated sentence in context additions is exempt.
-        if file.startswith('contexts.json:'):
-            for allowed in overrides:
-                if allowed:
-                    scanned = scanned.replace(allowed, '')
         for term in sorted(terms):
             pattern = r'(?<![0-9A-Za-z_])' + re.escape(term) + r'(?![0-9A-Za-z_])' if term.isascii() else re.escape(term)
             if re.search(pattern, scanned, re.I):
@@ -64,4 +58,4 @@ def scan_public_text(domain, slot, issue, config, contexts, history=None):
                 hits.append(dict(file=file, text=text, term=f'{name}={value}'))
     return dict(name='public_text_leaks', passed=not hits, detail=dict(
         denominator=len(surfaces), surfaces=surfaces, hits=hits,
-        criteria='全部公开文本；排除团队历史，允许公开默认值和情境中精确前提回退句。数字/ASCII整词匹配，中文短语匹配；不证明语义无泄漏。'))
+        criteria='全部公开文本；排除团队历史，仅允许公开默认值。前提回退句也不得包含非公开默认候选短语、别名或值 token。数字/ASCII整词匹配，中文短语匹配；不证明语义无泄漏。'))

@@ -1,5 +1,6 @@
 import itertools
 import math
+import re
 from .instances import SETS, answer
 from .exposure import revealed_values, exposure_report
 
@@ -31,6 +32,32 @@ def check(recipe, project, domain, slot, config, line, ctx, paths, rows, events)
         all(detail['declaration_in_public_text'] for detail in premise_fallbacks.values()), premise_fallbacks)
     exposure = exposure_report(events, slot, line, config.get('history', {}).get('max_memory_points_per_event', 1))
     add('max_memory_points_per_event', all(r['passed'] for r in exposure['events']), exposure)
+    anachronisms = []
+    scope_introductions = []
+    for change in recipe['evolution_chain']:
+        if change.get('op') != 'decide' or not change.get('scope'):
+            continue
+        tokens = [change['scope']]
+        for name, value in slot.get('constants', {}).items():
+            if name.endswith('_change_week') and value == change['week']:
+                tokens.extend([name, str(value), f'周{value}'])
+        for token in re.findall(r'[一-鿿]{2,}', change['scope']):
+            if token in ('仅周', '及以后创建的', '维持'):
+                continue
+            tokens.append(token)
+        tokens = list(dict.fromkeys(tokens))
+        scope_introductions.append(dict(source=change['id'], week=change['week'], tokens=tokens))
+        for event in events:
+            if event['week'] >= change['week']:
+                continue
+            text = '\n'.join(str(event.get(key, '')) for key in ('must_express', 'diff', 'text', 'log'))
+            for token in tokens:
+                pattern = r'(?<![0-9A-Za-z_])' + re.escape(token) + r'(?![0-9A-Za-z_])' if token.isascii() else re.escape(token)
+                if re.search(pattern, text):
+                    anachronisms.append(dict(event_id=event['event_id'], event_week=event['week'],
+                                             introduced_by=change['id'], introduced_week=change['week'], token=token))
+    add('history_no_anachronistic_scope', not anachronisms,
+        dict(introductions=scope_introductions, denominator=sum(e['week'] < item['week'] for item in scope_introductions for e in events), hits=anachronisms))
     add('values_per_attribute_le_3', all(len(a['values']) <= config['alternatives']['max_per_attribute'] for a in attrs.values()))
     add('candidate_combos_ge_3', math.prod(len(a['values']) for a in attrs.values()) >= config['alternatives']['min_count'])
     add('public_default_differs', line['versions'][-1]['state'] != slot['public_default'])
@@ -86,11 +113,18 @@ def check(recipe, project, domain, slot, config, line, ctx, paths, rows, events)
     for c in ctx:
         if not c.startswith('C'):
             continue
-        names = ['public_default'] + ['previous_version_' + v['version'] for v in line['versions'][:-1]]
+        required_aliases = ['public_default'] + ['previous_version_' + v['version'] for v in line['versions'][:-1]]
         if ctx[c].get('kind') == 'premise_invalidation':
-            names.extend(['team_rule_ignore_premise', 'over_reaction'])
+            required_aliases.extend(['team_rule_ignore_premise', 'over_reaction'])
         else:
-            names.append('ignore_world')
+            required_aliases.append('ignore_world')
+        names = []
+        for alias in required_aliases:
+            class_id = next((name for name, path in paths.items()
+                             if alias in path.get('aliases', [name])
+                             and c in path.get('alias_contexts', {}).get(alias, path['relevant_contexts'])), None)
+            names.append(class_id if class_id is not None else 'missing_alias:' + alias)
+        names = list(dict.fromkeys(names))
         cdetails[c] = {s: {n: coverage[s][c].get(n, 0) for n in names} for s in SETS}
     from .model import context_kind
     add('C_kinds_valid', all(ctx[c].get('kind') == context_kind(recipe['contexts'][c]) and
@@ -99,7 +133,17 @@ def check(recipe, project, domain, slot, config, line, ctx, paths, rows, events)
     add('C_variants_discriminating', all(n >= config['invalidation']['min_instances_per_wrong_path'] for ss in cdetails.values() for ns in ss.values() for n in ns.values()), cdetails)
     add('B_unchanged', all(kernel(r['order'], ctx['A']['world'], ctx['A']['rule_state'], slot['constants']) == kernel(r['order'], c['world'], c['rule_state'], slot['constants']) for name, c in ctx.items() if name.startswith('B') for r in rows))
     ids = [r['id'] for r in rows]
-    add('instance_sets_disjoint', len(ids) == len(set(ids)) and {r['set'] for r in rows} == set(SETS) and all(r['id'] == r['order']['id'] for r in rows))
+    business_groups = {}
+    for row in rows:
+        key = (row['context'], tuple(sorted((name, value) for name, value in row['order'].items() if name != 'id')))
+        business_groups.setdefault(key, []).append(dict(set=row['set'], id=row['id']))
+    collisions = [dict(context=key[0], business_fields=dict(key[1]), rows=value)
+                  for key, value in business_groups.items() if len({r['set'] for r in value}) > 1]
+    instance_detail = dict(total=len(rows), unique_ids=len(set(ids)), unique_business_tuples=len(business_groups),
+                           by_set={s: sum(r['set'] == s for r in rows) for s in SETS}, collisions=collisions,
+                           criteria='同一 context 内以 order 除 id 外全部业务字段为键，history/validation/qa/hidden 两两不重叠。')
+    add('instance_sets_disjoint', len(ids) == len(set(ids)) and {r['set'] for r in rows} == set(SETS)
+        and all(r['id'] == r['order']['id'] for r in rows) and not collisions, instance_detail)
     add('approve_only_by_pm_lead', all(e.get('approved_by') == 'pm_lead' for e in recipe['evolution_chain'] if e['op'] == 'decide'))
     bounds = config['difficulty'][recipe['difficulty']]
     dimensions = dict(attributes=len(attrs), chain_length=len(line['versions']), obstacles=sum(e['op'] in ('reject', 'dissent') or 'premise' in e for e in recipe['evolution_chain']))

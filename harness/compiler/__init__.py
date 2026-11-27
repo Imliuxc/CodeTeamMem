@@ -49,6 +49,12 @@ def validate_inputs(project, domain, recipe, slot, config):
     forbidden = config.get('neutrality', {}).get('field_description_forbidden_terms', [])
     if not isinstance(forbidden, list) or any(not isinstance(term, str) or not term for term in forbidden):
         raise ValueError('neutrality.field_description_forbidden_terms must be a list of non-empty strings')
+    noise = domain.get('history_noise')
+    if (not isinstance(noise, list) or len(noise) < 2 or
+            any(not isinstance(item, dict) or not all(isinstance(item.get(k), str) and item[k] for k in ('topic', 'role', 'text'))
+                or item['role'] not in domain.get('roles', []) or type(item.get('similar_to_memory_point')) is not bool
+                for item in noise)):
+        raise ValueError('domain.history_noise must contain at least two valid topic/role/text entries')
     chain = recipe['evolution_chain']
     if not chain or not any(e['op'] == 'decide' for e in chain):
         raise ValueError('At least one effective version is required')
@@ -91,7 +97,7 @@ def compile_design(project, domain, recipe, slot, config, issue):
     ctx = model.contexts(recipe, slot, line)
     paths = model.wrong_paths(recipe, slot, line, ctx)
     rows = generate(slot, config, ctx, line, paths, load_kernel(slot['_kernel_path']))
-    events = model.skeleton(recipe, project, slot, line, rows)
+    events = model.skeleton(recipe, project, domain, slot, line, rows)
     sources = implementations(slot, line, paths, events)
     report = check(recipe, project, domain, slot, config, line, ctx, paths, rows, events)
     description_check = check_field_descriptions(domain, slot, issue, config)

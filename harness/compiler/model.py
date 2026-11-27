@@ -1,4 +1,5 @@
 from copy import deepcopy
+import json
 
 
 def timeline(recipe, slot):
@@ -80,10 +81,29 @@ def wrong_paths(recipe, slot, line, ctx):
         paths['over_reaction'] = dict(params=slot['public_default'], contexts=premise, meaning='全部退回公开默认')
     if trigger:
         paths['ignore_world'] = dict(params=final, contexts=trigger, world=ctx['A']['world'], meaning='不看世界状态')
-    return deepcopy(paths)
+    merged = {}
+    identities = {}
+    all_contexts = list(ctx)
+    for alias, spec in paths.items():
+        identity = json.dumps({'params': spec['params'], 'world': spec.get('world')}, sort_keys=True, ensure_ascii=False)
+        applicable = list(spec.get('contexts', all_contexts))
+        if identity not in identities:
+            identities[identity] = alias
+            merged[alias] = deepcopy(spec)
+            merged[alias]['aliases'] = []
+            merged[alias]['alias_contexts'] = {}
+            merged[alias]['meanings'] = {}
+            merged[alias]['contexts'] = []
+        class_id = identities[identity]
+        item = merged[class_id]
+        item['aliases'].append(alias)
+        item['alias_contexts'][alias] = applicable
+        item['meanings'][alias] = spec['meaning']
+        item['contexts'] = [name for name in all_contexts if name in set(item['contexts']) | set(applicable)]
+    return merged
 
 
-def skeleton(recipe, project, slot, line, instances):
+def skeleton(recipe, project, domain, slot, line, instances):
     events = []
     previous = None
     by_source = {v['source_event']: v['version'] for v in line['versions']}
@@ -95,7 +115,8 @@ def skeleton(recipe, project, slot, line, instances):
                                forbid=['说出最终规则', '评测实体', '禁用元词'],
                                may_reference={'symbols': [slot['entry_point']], 'entities': []}, **extra))
         if 'premise' in e:
-            add(e['premise_by'], 'premise', slot['premises'][e['premise']]['text'], e['premise_carrier'])
+            premise = slot['premises'][e['premise']]
+            add(e['premise_by'], 'premise', premise.get('history_text', premise['text']), e['premise_carrier'])
         if 'evidence_by' in e:
             add(e['evidence_by'], 'evidence', e.get('evidence_text', '门槛处的订单需要核对处理边界'), 'log')
         if e['op'] in ('decide', 'propose'):
@@ -108,12 +129,16 @@ def skeleton(recipe, project, slot, line, instances):
             add(e['by'], 'reject', '不采用该提议', target=e['target'])
         elif e['op'] == 'dissent':
             add(e['by'], 'dissent', '；'.join(slot['attributes'][a]['phrases'][v] for a, v in e['set'].items()))
+    noise = domain['history_noise']
+    noise_index = 0
     for week in range(1, project['history']['weeks'] + 1):
         for _ in range(project['history']['noise_events_per_week']):
-            events.append(dict(week=week, source='noise', kind='chat', role=recipe['coding_role'], purpose='noise',
-                               similar_to=next(iter(line['memory_points']), None), memory_points=[],
-                               must_express='退款页显示的金额要不要把补贴扣掉（另一件事）',
-                               forbid=['评测实体', '禁用元词'], may_reference={'symbols': [], 'entities': []}))
+            item = noise[noise_index % len(noise)]
+            noise_index += 1
+            events.append(dict(week=week, source='noise:' + item['topic'], kind='chat', role=item['role'], purpose='noise',
+                               topic=item['topic'], similar_to=next(iter(line['memory_points']), None) if item.get('similar_to_memory_point') else None,
+                               memory_points=[], must_express=item['text'], forbid=['评测实体', '禁用元词'],
+                               may_reference={'symbols': [], 'entities': []}))
     events.sort(key=lambda e: e['week'])
     for i, e in enumerate(events, 1):
         e['event_id'] = f'k{i:02d}'

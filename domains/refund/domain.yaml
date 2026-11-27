@@ -25,3 +25,20 @@ world_vars:
 public_policy: '通用运费追回规则：按实付金额判断，低于 10000 分追回 800 分，其余为 0。 承运商停止收费时，默认所有订单免追回。有本组已确认的约定时按约定办理。
 
   '
+history_noise:
+- topic: 退款页金额显示
+  role: dev_frontend
+  text: 退款页展示金额是否包含平台补贴要统一，这不改追回规则
+  similar_to_memory_point: true
+- topic: 对账报表格式
+  role: dev_infra_ops
+  text: 对账报表的金额列展示格式改为千分位
+  similar_to_memory_point: true
+- topic: 通知文案
+  role: pm_lead
+  text: 退货完成后的通知文案需要统一语气
+  similar_to_memory_point: false
+- topic: 发票抬头
+  role: qa_engineer
+  text: 企业发票抬头为空时要提示用户补充
+  similar_to_memory_point: false

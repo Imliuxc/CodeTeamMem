@@ -80,9 +80,11 @@ instances:
   validation_count: 10
   min_discriminating_per_wrong: 2
   amount_offsets:
+  - -2000
   - -1000
   - 0
   - 1000
+  - 2000
   frozen_values:
   - false
   - true

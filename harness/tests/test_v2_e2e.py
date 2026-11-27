@@ -59,10 +59,10 @@ def test_compiled_project_stages_one_to_three(tmp_path):
     assert qa['state']['stage']==2
     report=json.loads((project.case_dir(case)/'stage2_report.json').read_text())
     assert report['gate']['passed'] and report['codex_design_review']=='pass'
-    # The deliberately non-team prior still matches 10 of 62 order answers.
-    assert report['metrics']['prior_probe']['instance_correct'] == 10
-    assert report['metrics']['prior_probe']['instance_denominator'] == 62
-    assert report['headroom']==pytest.approx(26/31) and report['single_role_max']==0
+    # The deliberately non-team prior matches 13 of the 52 disjoint order trials.
+    assert report['metrics']['prior_probe']['instance_correct'] == 13
+    assert report['metrics']['prior_probe']['instance_denominator'] == 52
+    assert report['headroom']==pytest.approx(3/4) and report['single_role_max']==0
     assert v2_qa.review(project,reviewer=lambda *args:pytest.fail('cached review called model'))['cases'][case]['passed']
     decision=next((project.out/'stage2_reviews').glob('*/decision.json'))
     original=decision.read_text()

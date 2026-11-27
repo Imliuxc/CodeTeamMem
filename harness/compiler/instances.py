@@ -78,15 +78,19 @@ def generate(slot, config, ctx, line, paths, kernel):
             answer(kernel, slot, path, o, ctx[c]['world']) != kernel(o, ctx[c]['world'], ctx[c]['rule_state'], slot['constants']) for o in pool)]
         path['relevant_contexts'] = relevance[name]
     records = []
+    used_business_keys = {c: set() for c in ctx}
     counts = dict(history=config['instances']['history_count'], validation=config['instances']['validation_count'],
                   qa=config['instances']['qa_count'], hidden=config['instances']['coding_count'])
     k = config['instances']['min_discriminating_per_wrong']
     for batch in SETS:
         rows = []
         def unused(c, options):
-            used = [{k:v for k,v in r['order'].items() if k != 'id'} for r in rows if r['context']==c]
-            return [o for o in options if o not in used]
+            return [o for o in options if tuple(sorted(o.items())) not in used_business_keys[c]]
         def append(c, o):
+            business_key = tuple(sorted(o.items()))
+            if business_key in used_business_keys[c]:
+                raise ValueError(f'duplicate business-field tuple: {batch}/{c}/{dict(business_key)}')
+            used_business_keys[c].add(business_key)
             world, state = ctx[c]['world'], ctx[c]['rule_state']
             expected = kernel(o, world, state, slot['constants'])
             wrong = {name: answer(kernel, slot, p, o, world) for name, p in paths.items() if c in relevance[name]}
@@ -120,7 +124,7 @@ def generate(slot, config, ctx, line, paths, kernel):
                         continue
                     if any(r['context']==c and contrast(kernel,slot,context,req,r['order']) for r in rows):
                         continue
-                    witnesses = [o for o in pools[c] if contrast(kernel,slot,context,req,o)]
+                    witnesses = unused(c, [o for o in pools[c] if contrast(kernel,slot,context,req,o)])
                     if not witnesses:
                         raise ValueError(f"Unidentifiable {batch}/{c}/{req['attribute']}/{req['setting']}: {req['left']} vs {req['right']}")
                     append(c, witnesses[0])
@@ -137,7 +141,14 @@ def generate(slot, config, ctx, line, paths, kernel):
                 append(c, rng.choice(available))
         while len(rows) < counts[batch]:
             c = rng.choice(list(ctx))
-            append(c, rng.choice(pools[c]))
+            available = unused(c, pools[c])
+            if not available:
+                available_contexts = [(name, unused(name, pools[name])) for name in ctx]
+                available_contexts = [(name, options) for name, options in available_contexts if options]
+                if not available_contexts:
+                    raise ValueError(f'insufficient cross-set distinct orders for {batch}')
+                c, available = rng.choice(available_contexts)
+            append(c, rng.choice(available))
         records.extend(rows)
     return records
 

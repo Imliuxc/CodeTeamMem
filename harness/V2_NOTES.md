@@ -137,3 +137,12 @@ Stage 1 编译后、Stage 2 QA 前执行相同五项只读早审（`stage2.early
 ## Round 10（2026-11-27 项目负责人已决定）
 
 Stage 2 参照档 `oracle_rule` 与 `full_facts` 使用 `stage2.reference_repeats`，默认 6；`single_role` 继续使用 `stage2.single_role_repeats`，prior 继续使用 `prior_probe.runs`。smoke 仍由 `stage2.smoke` 独立控制每档次数，不随正式参照档扩样。分母为每档全部 validation 实例乘各自配置重复数；`parse_error` 仍整批计零且不重试替换，Gate 阈值、严格解析、逐实例 can-do 和负对照上界均不变。此次扩样针对 Round 9 的参照档小样本波动：Oracle 83/93（0.892）低于 0.9，主要失败是 B 情境两次漏掉 `605bc6b99c98f4999534ae03`，而同设计 Round 8 为 92/93；这些是观测事实，不把差异归因为单一机制。
+
+## Round 11（2026-11-27 项目负责人已决定）
+
+- 公开泄漏扫描分母不变：全部 entity/world 描述、public_policy、context-added、issue/hint/signature 和 repo_base。取消回退整句豁免；公开默认值仍允许，任一非默认候选完整短语、`exposure_phrases` 别名或值 token 即失败。`P_subsidy` 的 basis 声明只说“团队关于追回基数的约定不再适用”，不公开团队值。
+- 历史时序分母为每个带 scope 的 decide 事件之前的全部 skeleton 事件；扫描 must_express/diff/text/log 中该 scope、对应 `*_change_week` 名和周次 token。周9前 fee=800 只说“门槛内追回800分”，周9才首次引入新/老单范围。
+- 实例隔离键为 `(context, order 除 id 外全部字段)`；分母为 history/validation/qa/hidden 全部生成行，任两集交集必须为空。ID 不同不豁免业务字段重叠；候选池用可配置 `instances.amount_offsets`。
+- wrong path 以 `params + world override` 合并行为等价类，每类保留 aliases 及各 alias 的适用 contexts/meaning。静态 coverage、C 变体门槛和 Coding 完整向量匹配均按类计数；别名只做语义诊断，不当多个独立证据。
+- `P_subsidy.history_text` 在历史 premise 事件说明“实付已扣补贴”与基数选择的关系；结构化 `text` 仍用较短前提，因此该解释不进入公开 context 或 Stage 2 oracle gold。
+- 噪声分母仍是 `weeks × noise_events_per_week`，但按 `domain.history_noise` 顺序轮换 topic/role/text；配置必须至少两项、角色属于 domain，且显式标记是否词汇接近 MP。这只保证机械多样性，不事先归因模型失败。

@@ -346,6 +346,10 @@ Stage 1 编译后、Stage 2 QA 前执行相同五项只读早审（`stage2.early
 
 快速迭代：`PYTHONPATH=.. python3 -B -m pytest harness/tests visualization/tests -q -p no:cacheprovider -m "not slow"`。每次提交前必须跑完整离线套件（去掉 `-m "not slow"`），完整套件失败禁止提交；quick 不能替代 full。
 
+## Round 11（2026-11-27 项目负责人已决定）
+
+Round 10 早审问题按长期规则修复：公开前提回退只点名受管属性，回退句对非公开默认候选短语/别名/值 token 不再豁免；历史事件不得在引入周之前出现 scope 或对应周次常量；同 context 的四个实例集按 order 除 id 外的完整业务键两两不相交。参数/world override 完全相同的 wrong path 合并为一个等价类，门槛按类计数并保留 aliases。补贴与实付的关系解释只进历史 premise，不进公开 context 或 Stage 2 oracle gold。噪声事件按 `domain.history_noise` 的多主题、多角色列表轮换，同时保留词汇相近和无关项。详细分母、边界与证据限制见 `harness/V2_NOTES.md` Round 11。
+
 ## Round 10（2026-11-27 项目负责人已决定）
 
 Stage 2 正式参照档 `oracle_rule` 与 `full_facts` 使用 `stage2.reference_repeats`（默认6）；prior、single-role 和 smoke 继续使用各自独立次数配置。参照档分母是全部 validation 实例×6，`parse_error` 仍整批计零且不补抽；严格评分、Gate 阈值和负对照规则不变。决策依据为 Round 9 Oracle 83/93（0.892）未过0.9，主要是 B 情境两次漏掉 `605bc6b99c98f4999534ae03`，而同设计 Round 8 为92/93；扩样用于降低小样本波动，不构成对跨轮差异原因的确认。

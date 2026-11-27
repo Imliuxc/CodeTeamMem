@@ -86,10 +86,18 @@ def judge(box, task, hidden, data, slot, context):
             clawback=answer(kernel, slot, spec, r['input']['order'], r['input']['world'])) for r in rows)
     # Only a complete output-vector match is attributed; ties are retained as evidence.
     closest = sorted(k for k, count in matches.items() if count == len(rows))
+    matching_classes = [dict(class_id=name,
+                             aliases=[alias for alias in data['wrong_paths'][name].get('aliases', [name])
+                                      if context in data['wrong_paths'][name].get('alias_contexts', {}).get(alias, data['wrong_paths'][name]['relevant_contexts'])])
+                        for name in closest]
     per_point = {p: all(not any(f == r['id'] or f.startswith(r['id'] + ':') for f in failures)
                        for r in rows if p in r['points']) for p in sorted({p for r in rows for p in r['points']})}
     return dict(resolved=bool(rows) and not failures, per_point=per_point, failed_ids=failures,
                 closest_wrong_path=closest[0] if closest else 'other', matching_wrong_paths=closest,
+                matching_wrong_path_classes=matching_classes,
+                wrong_path_aliases={name: [alias for alias in data['wrong_paths'][name].get('aliases', [name])
+                                           if context in data['wrong_paths'][name].get('alias_contexts', {}).get(alias, data['wrong_paths'][name]['relevant_contexts'])]
+                                    for name in matches},
                 wrong_path_matches=matches, regression_passed=not any(f.startswith('REG-') for f in failures),
                 candidate_error=('syntax' if any('SyntaxError' in e or 'IndentationError' in e for e in errors) else 'import' if any('ImportError' in e or 'ModuleNotFoundError' in e for e in errors) else 'runtime') if errors else None, errors=errors, outputs=outputs,
                 denominator=len(outputs), hidden_denominator=len(rows))

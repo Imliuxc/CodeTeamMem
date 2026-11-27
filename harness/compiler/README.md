@@ -12,11 +12,11 @@ PYTHONPATH=.. python3 -m benchmark4.harness.compiler --project datasets/refund_v
 
 ## 判断规则和证据口径
 
-- 标准答案来自内核。四批 history/validation/qa/hidden 的 ID 全局唯一，订单中的 ID 必须一致；允许不同实体的金额相同。无模型准确率、论文指标或因果归因。
+- 标准答案来自内核。四批 history/validation/qa/hidden 的 ID 全局唯一，订单中的 ID 必须一致；同一 context 内按 order 除 id 外全部业务字段的键在四批之间两两不相交。无模型准确率、论文指标或因果归因。
 - 候选数为属性候选的笛卡尔积。工程合理性仍属于人工 Gate 0，程序不声称已经证明。
 - 候选订单空间为配置的门槛偏移量的三金额笛卡尔积 × frozen_values。错解适用情境必须符合声明范围，并在该空间内存在与正确结果不同的订单；结果写入 wrong_paths 的 relevant_contexts。例如 dissent_paid 在 C1 与正确答案相同，不能当作该情境中的错解。
 - 每批独立补充实例，直到每个适用的（情境、错解）达到 min_discriminating_per_wrong；C 采用该值与 invalidation 门槛的较大值。配置的四批 count 是最小总量而非上限。重复数值使用不同实体 ID，不能解释为独立模型试次。
-- 静态报告 coverage 的分母是该批、该情境所有实例，分子是重算内核后的不同结果数。wrong_answers 只列错误输出，不把缺失标签视为正确。C 变体按 kind 强制检查适用答法及每一个历史版本，缺失计 0，未达门槛拒绝整个编译结果；不会静默丢弃 C。
+- 静态报告 coverage 的分母是该批、该情境所有实例，分子是重算内核后的不同结果数。参数与 world override 相同的 wrong path 合并为一类，保留 aliases/alias_contexts/meanings，覆盖门槛按类计数。wrong_answers 只列错误类，不把缺失标签视为正确。C 变体按 kind 强制检查适用类及每一个历史版本，缺失计 0，未达门槛拒绝整个编译结果；不会静默丢弃 C。
 - 每个 MP 的必要角色由最后确立它的 source 操作的 propose/approve/premise/evidence 事件收集，忽略 noise/implement/dissent；达到 team.min_roles_for_required_facts 才通过。这是结构代理，不能替代后续单角色行为验证。
 - points 在 context.tested_points 的范围内，通过改变该属性的候选值、重算答案来标记。它代表能区分该属性的实例，不声称该标签证明某种认知归因。
 - 相邻生效版本必须在已生成的实例中有输出差异；报告保留 witness IDs。B 用每笔实例分别在 A、B 世界重新计算，要求全部相同。
@@ -32,7 +32,7 @@ PYTHONPATH=.. python3 -m benchmark4.harness.compiler --project datasets/refund_v
 5. rule_state 总是输出完整对象，不使用 same_as_A 字符串。gold 从措辞表拼装，dead_end 为文字列表而非硬编码示例原句。signature 的冒号必须加 YAML 引号，修复示例语法问题。
 6. refund_goods = order.paid_cents（整笔商品退款）已确认为既有行为，本题改变 clawback。
 7. 金额候选空间可配置，当前采用门槛前/等于/后的等价类覆盖比较逻辑。若扩展内核到其他分段或连续逻辑，必须扩展生成器；空间中无证据按失败处理，不能推断全输入空间不可区分。
-8. skeleton 只含结构要点，不渲染对话。evidence 使用 log，不伪造 pytest 执行输出；implement 保存模板源码的真实 unified diff，首版从空文件开始。历史引用仅来自 history ID。噪声按项目配置生成同一模板，尚未多样化。
+8. skeleton 只含结构要点，不渲染对话。evidence 使用 log，不伪造 pytest 执行输出；implement 保存模板源码的真实 unified diff，首版从空文件开始。历史引用仅来自 history ID。噪声按 `domain.history_noise` 的多主题/角色列表轮换，包含词汇相近与无关项。
 9. 本次仅允许新增文件，因此长期规则写在此新增 README；未修改仓库已有 README。Stage 2–5 的配置仅声明、不执行；repo_base、模型验证、人工 Gate 0、中立性行为探针、反平衡兄弟题不在此范围。
 
 ## Batch 2b-1 更新
@@ -47,6 +47,8 @@ validation、qa、hidden 各自检查全部情境：逐属性的每对取值，�
 
 每条 premise 的 `fallback_override_text_by_attribute` 必须恰好覆盖 `governs` 中的全部属性。每个声明都必须逐字出现在 `fallback_public_text`，并明确包含“团队”及“不再适用/失效/作废/被覆盖”之一；否则静态检查 `premise_fallback_overrides_team_convention` 失败。这是结构化声明与公开文本的一致性机械检查，不声称理解任意自然语言同义改写。
 C1 最小配方修改：carrier_bills 从 true 改为 false，同时保留 subsidy_active=false 的实付回退。旧 C1 的 QA 单角色已持有唯一未知的 boundary=le，会被新检查拒绝；新 C1 还需 ops 的 on_stop=frozen_keep，因此需要跨角色。停收情境中冻结单仍可检验 basis、boundary，tested_points 不再只保留 on_stop。
+
+Round 11 补充：回退公开文本不再整句豁免泄漏扫描，只能点名 governed attribute 而不能出现非公开默认候选值。带 scope 的 decide 事件建立首次可表达周次；之前事件的 must_express/diff/text/log 命中 scope、`*_change_week` 或周次 token 即失败。premise 可用 `history_text` 表达只供历史的关系解释，不替换 Stage 2 gold 使用的结构化 `text`。
 
 
 ## Round 7（2026-11-27 项目负责人已决定）

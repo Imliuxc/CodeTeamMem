@@ -189,6 +189,26 @@ def test_overlap_fails(inputs, design):
     assert 'instance_sets_disjoint' in failed(recheck(inputs, design))
 
 
+def test_business_field_overlap_across_sets_fails_even_with_distinct_ids(inputs, design):
+    a = next(r for r in design['instances'] if r['set'] == 'history')
+    b = next(r for r in design['instances'] if r['set'] == 'qa' and r['context'] == a['context'])
+    identifier = b['id']
+    b['order'] = {**a['order'], 'id': identifier}
+    report = recheck(inputs, design)
+    check = next(c for c in report['checks'] if c['name'] == 'instance_sets_disjoint')
+    assert not check['passed']
+    assert check['detail']['collisions'][0]['context'] == a['context']
+    assert {row['set'] for row in check['detail']['collisions'][0]['rows']} == {'history', 'qa'}
+
+
+def test_generated_business_tuples_are_disjoint_across_all_sets(design):
+    check = next(c for c in design['static_check']['checks'] if c['name'] == 'instance_sets_disjoint')
+    assert check['passed']
+    assert check['detail']['total'] == check['detail']['unique_business_tuples']
+    assert check['detail']['collisions'] == []
+    assert set(check['detail']['by_set']) == set(SETS)
+
+
 def test_B_relevant_change_fails(inputs):
     inputs['recipe']['contexts']['B']['world_extra'] = {'carrier_bills': False}
     assert 'B_unchanged' in failed(compile_design(**inputs)['static_check'])
@@ -249,24 +269,26 @@ def test_C_kind_specific_wrong_paths(inputs, design):
         assert source['C2']['kind'] == 'world_trigger'
     paths = design['wrong_paths']
     assert paths['team_rule_ignore_premise']['contexts'] == ['C1']
-    assert paths['over_reaction']['contexts'] == ['C1']
+    assert paths['public_default']['aliases'] == ['public_default', 'previous_version_v1', 'over_reaction']
+    assert paths['public_default']['alias_contexts']['over_reaction'] == ['C1']
     assert paths['ignore_world']['contexts'] == ['C2']
     assert 'world' not in paths['team_rule_ignore_premise']
     detail = next(c['detail'] for c in design['static_check']['checks'] if c['name'] == 'C_variants_discriminating')
-    previous = {f'previous_version_v{i}' for i in range(1, 6)}
+    previous_classes = {f'previous_version_v{i}' for i in range(2, 6)}
     for batch in SETS:
-        assert set(detail['C1'][batch]) == previous | {'public_default', 'team_rule_ignore_premise', 'over_reaction'}
-        assert set(detail['C2'][batch]) == previous | {'public_default', 'ignore_world'}
+        assert set(detail['C1'][batch]) == previous_classes | {'public_default', 'team_rule_ignore_premise'}
+        assert set(detail['C2'][batch]) == previous_classes | {'public_default', 'ignore_world'}
 
 
-@pytest.mark.parametrize('context,path', [('C1', 'team_rule_ignore_premise'), ('C1', 'over_reaction'),
+@pytest.mark.parametrize('context,path', [('C1', 'team_rule_ignore_premise'), ('C1', 'public_default'),
                                          ('C2', 'ignore_world'), ('C2', 'previous_version_v3')])
 def test_missing_required_C_path_fails(inputs, design, context, path):
     del design['wrong_paths'][path]
     report = recheck(inputs, design)
     assert 'C_variants_discriminating' in failed(report)
     detail = next(c['detail'] for c in report['checks'] if c['name'] == 'C_variants_discriminating')
-    assert all(detail[context][batch][path] == 0 for batch in SETS)
+    assert all(any(name.startswith('missing_alias:') and value == 0
+                   for name, value in detail[context][batch].items()) for batch in SETS)
 
 
 def test_kind_cannot_override_invalidation(inputs):
@@ -351,7 +373,8 @@ def test_role_holding_all_numeric_values_is_rejected(inputs):
 
 def test_history_exposure_detects_content_not_tags(inputs, design):
     event = next(e for e in design['skeleton'] if e['event_id']=='k39')
-    assert event['diff'] == "--- v5\n+++ v6\n@@ -7 +7 @@\n-        'fee': 800,\n+        'fee': 600,\n"
+    assert event['diff'] == ("--- v5\n+++ v6\n@@ -7 +7 @@\n-        'fee': 800,\n+        'fee': 600,\n"
+                              "@@ -15,0 +16,2 @@\n+    if order['created_week'] < 9:\n+        fee = 800\n")
     event['memory_points'] = []
     event['diff'] += "+    params = {'basis': 'store_list', 'boundary': 'le', 'on_stop': 'frozen_keep', 'fee': 600, 'over_threshold_fee': 200}\n"
     report = recheck(inputs, design)
@@ -368,6 +391,36 @@ def test_history_text_exposure(inputs, design, carrier):
     event=design['skeleton'][0]
     event.update(kind=carrier, must_express='按自营商品原标价判断；不超过门槛（含等于）都追回', memory_points=[])
     assert 'max_memory_points_per_event' in failed(recheck(inputs, design))
+
+
+def test_history_has_no_scope_before_its_introduction(inputs, design):
+    e1 = next(e for e in design['skeleton'] if e['source'] == 'e1' and e['purpose'] == 'propose')
+    assert e1['must_express'] == '按实付金额判断；门槛内追回800分'
+    check = next(c for c in design['static_check']['checks'] if c['name'] == 'history_no_anachronistic_scope')
+    assert check['passed'] and check['detail']['hits'] == []
+    e1['must_express'] += '；周9前老单仍追回800分'
+    report = recheck(inputs, design)
+    check = next(c for c in report['checks'] if c['name'] == 'history_no_anachronistic_scope')
+    assert not check['passed']
+    assert any(hit['event_id'] == e1['event_id'] and hit['introduced_week'] == 9 for hit in check['detail']['hits'])
+
+
+def test_premise_relation_is_history_only(inputs, design):
+    explanation = '实付金额已扣掉平台补贴，按实付判断会受补贴影响，补贴部分不应计入追回基数'
+    premise = next(e for e in design['skeleton'] if e['purpose'] == 'premise')
+    assert premise['must_express'] == explanation
+    assert all(explanation not in c.get('public_text_added', '') for c in design['contexts'].values())
+    assert explanation not in str(design['timeline']['gold'])
+
+
+def test_noise_rotates_configured_topics_roles_and_similarity(inputs, design):
+    noise = [e for e in design['skeleton'] if e['purpose'] == 'noise']
+    configured = inputs['domain']['history_noise']
+    assert len(noise) == inputs['project']['history']['weeks'] * inputs['project']['history']['noise_events_per_week']
+    assert [e['topic'] for e in noise[:len(configured)]] == [item['topic'] for item in configured]
+    assert {e['role'] for e in noise} == {item['role'] for item in configured}
+    assert {bool(e['similar_to']) for e in noise} == {False, True}
+    assert len({e['must_express'] for e in noise}) == len(configured)
 
 
 @pytest.mark.parametrize('value', [0, -1, True, 1.5])

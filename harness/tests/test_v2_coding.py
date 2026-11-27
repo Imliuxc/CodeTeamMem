@@ -70,6 +70,9 @@ def test_reference_wrong_paths_and_transformations(project):
                 result = coding.judge(box, task, hidden, data, slot, context)
             assert not result['resolved']
             assert path in result['matching_wrong_paths']
+            matched = next(item for item in result['matching_wrong_path_classes'] if item['class_id'] == path)
+            assert matched['aliases'] == [alias for alias in spec['aliases']
+                                          if context in spec['alias_contexts'][alias]]
             assert result['candidate_error'] is None
 
 

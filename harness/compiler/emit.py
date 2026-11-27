@@ -3,6 +3,11 @@ import difflib
 
 def implementation(slot, params, premises=(), world_override=None):
     assignments = '\n'.join(f'        {a!r}: {v!r},' for a, v in params.items())
+    default_fee = slot['constants']['fee']
+    fee_lines = f"    fee = params.get('fee', {default_fee!r})\n"
+    if params.get('fee', default_fee) != default_fee:
+        fee_lines += (f"    if order['created_week'] < {slot['constants'].get('fee_change_week',9)!r}:\n"
+                      f"        fee = {default_fee!r}\n")
     return f'''def settle_return(order, world):
     world = dict({world_override!r} or world)
     params = {{
@@ -13,7 +18,7 @@ def implementation(slot, params, premises=(), world_override=None):
             params.update({{a: premise['fallback'][a] for a in premise['governs']}})
     amount = order[params['basis'] + '_cents']
     hit = amount <= {slot['constants']['threshold']!r} if params['boundary'] == 'le' else amount < {slot['constants']['threshold']!r}
-    fee = {slot['constants']['fee']!r} if order['created_week'] < {slot['constants'].get('fee_change_week',9)!r} else params.get('fee', {slot['constants']['fee']!r})
+{fee_lines.rstrip()}
     value = fee if hit else params.get('over_threshold_fee', 0)
     if not world['carrier_bills'] and (params['on_stop'] == 'all_zero' or not order['frozen']):
         value = 0

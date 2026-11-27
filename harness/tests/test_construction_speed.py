@@ -50,6 +50,17 @@ def test_defaults_concepts_and_exact_override_allowed():
     assert not result['passed']
 
 
+def test_fallback_override_cannot_hide_team_candidate_phrase_or_value_token():
+    i = load_inputs(ROOT/'datasets/refund_v2/project.yaml', 'clawback_01')
+    clean = i['slot']['premises']['P_subsidy']['fallback_public_text']
+    for leaked in ('按原标价', 'store_list'):
+        result = scan_public_text(i['domain'], i['slot'], i['issue'], i['config'],
+                                  {'C1': {'public_text_added': clean + '；' + leaked}})
+        assert not result['passed']
+        assert any(hit['file'] == 'contexts.json:C1.public_text_added' and hit['term'] == leaked
+                   for hit in result['detail']['hits'])
+
+
 @pytest.mark.parametrize('malformed', [False, True])
 def test_smoke_mock(project, tmp_path, malformed):
     expected = {v2_qa.prompt(i): i['expected'] for i in v2_smoke.plan(project, 'clawback_01')}

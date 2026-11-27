@@ -410,7 +410,17 @@ Stage 1 编译后、Stage 2 QA 前执行相同五项只读早审（`stage2.early
 - frozen/created_week 描述不得泄漏停收保留计费或周次决策：字段规则句负例和公共文本扫描。
 - 每项审查一次列全问题、引用单个真实文件：早审/后审 findings schema 与 validate_opinions。
 - 仅改评分优先 replay；smoke 不替代 Gate；quick 不替代提交前 full：重放身份校验、独立 smoke_runs 与提交前完整套件。
+- 前提回退文本只可点名受管属性，不得出现团队取值；public/context-added 对所有非公开默认候选短语、别名和值 token 零豁免扫描。
+- 历史事件不得提前表达未来周次才引入的常量或 scope；措辞表、must_express 和 diff 共同进入时序检查。
+- 同一 context 内 history/validation/qa/hidden 按 order 除 id 外的全部业务字段两两不相交；候选池不足时扩大可配置 amount_offsets，不降低其他门禁。
+- 参数完全相同的 wrong path 按情境合并为一个行为等价类，报告保留 aliases；覆盖和数量门槛按等价类而非别名重复计数。
+- 前提事件在历史中说明业务关系，但该解释不进入公开情境文本或 Stage 2 oracle 规则。
+- 噪声事件由 domain.yaml 的多主题、多角色列表轮换，同时包含与 MP 词汇相近和无关项；不得用单句重复填充。
 
 ## Round 10（2026-11-27 项目负责人已决定）
 
 Stage 2 的 `oracle_rule` 与 `full_facts` 改用 `stage2.reference_repeats`，默认 6；prior、single-role 与 smoke 各自沿用原独立次数配置。固定分母随参照档重复数扩为全部 validation 实例×6，失败调用不补抽、不替换；严格评分、Gate 阈值、逐实例 can-do、single-role 最坏情境和 parse_error 规则全部不变。依据是 Round 9 Oracle 83/93（0.892）低于 0.9，主要由 B 情境两次漏答订单 `605bc6b99c98f4999534ae03` 导致整批严格 parse_error，而相同设计的 Round 8 为 92/93；扩样用于降低参照档小样本波动，不能把跨轮差异解释为已确认的单一因果机制。
+
+## Round 11（2026-11-27 项目负责人已决定）
+
+Round 10 早审的六类结构问题按上述检查清单收口：回退文本只点名 governed attribute；历史按事件周次禁止未来常量/scope；四个实例集按业务字段跨集去重；同参数错路合并等价类并保留 aliases；补贴关系解释只放历史；噪声按领域配置的主题/角色循环。所有静态数量门禁对等价类计数，不把别名当成独立反例。
