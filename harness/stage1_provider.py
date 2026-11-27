@@ -63,14 +63,16 @@ class OpenAIChatProvider:
 
 
 class OpenAIResponsesProvider(OpenAIChatProvider):
+    ark_thinking = True
     """Ark-compatible Responses transport; text only, no search/tools/session."""
     def __call__(self, prompt, *, max_output):
         from .coding_protocol import unpack
         envelope=unpack(prompt)
         try:
             kwargs = dict(model=self.model, input=[{'role':'user','content':prompt}],
-                          max_output_tokens=max_output, store=False,
-                          extra_body={'thinking':{'type':'disabled'}})
+                          max_output_tokens=max_output, store=False)
+            if self.ark_thinking:
+                kwargs['extra_body'] = {'thinking':{'type':'disabled'}}
             if envelope is not None:
                 kwargs.update(input=envelope['input'],tools=envelope['tools'],
                               tool_choice='required',parallel_tool_calls=False)
@@ -103,3 +105,59 @@ class OpenAIResponsesProvider(OpenAIChatProvider):
                     result['text']=json.dumps({'tool':call.name,'arguments':json.loads(call.arguments)},ensure_ascii=False)
                 except (ValueError,TypeError): result['protocol_error']='invalid function arguments JSON'
         return result
+
+
+class OpenAIOfficialResponsesProvider(OpenAIResponsesProvider):
+    """Official Responses transport; never send provider-specific extensions."""
+    ark_thinking = False
+
+    def __init__(self, *, model, api_key_env='OPENAI_API_KEY', enabled=False,
+                 temperature=0, client=None):
+        self.api_key_env = api_key_env
+        super().__init__(model=model, api_key=os.environ.get(api_key_env),
+                         base_url='https://api.openai.com/v1', enabled=enabled,
+                         temperature=temperature, client=client)
+
+    def verify_model(self):
+        """Sanitized official /v1/models evidence, no substitution or credentials."""
+        try:
+            ids = sorted(m.id for m in self.client.models.list().data)
+        except Exception as exc:
+            raise EnvError(f'official models list failed ({type(exc).__name__})') from None
+        return dict(endpoint='https://api.openai.com/v1/models',
+                    requested_model=self.model, exact_match=self.model in ids,
+                    model_ids=ids)
+
+
+def backbone_config(config, *, purpose='admission', backbone_id=None):
+    entries = config['models'].get('backbones', [])
+    if not isinstance(entries, list) or not entries:
+        raise ValueError('models.backbones must be a nonempty list')
+    ids = [e.get('id') for e in entries]
+    if any(not isinstance(i, str) or not i for i in ids) or len(set(ids)) != len(ids):
+        raise ValueError('backbone ids must be nonempty and unique')
+    if sum(e.get('purpose') == 'admission' for e in entries) != 1:
+        raise ValueError('exactly one admission backbone required')
+    selected = [e for e in entries if e.get('purpose') == purpose and
+                (backbone_id is None or e['id'] == backbone_id)]
+    if len(selected) != 1:
+        raise ValueError('select exactly one backbone for ' + purpose)
+    row = selected[0]
+    if not isinstance(row.get('model'), str) or not row['model']:
+        raise ValueError('backbone model is required')
+    return dict(row)
+
+
+def provider_for_backbone(config, *, purpose='admission', backbone_id=None,
+                          enabled=False, temperature=0, client=None):
+    row = backbone_config(config, purpose=purpose, backbone_id=backbone_id)
+    if row['provider'] == 'openai_responses':
+        return OpenAIOfficialResponsesProvider(model=row['model'],
+                   api_key_env=row['api_key_env'], enabled=enabled,
+                   temperature=temperature, client=client)
+    if row['provider'] == 'ark_responses':
+        return OpenAIResponsesProvider(model=row['model'],
+                   api_key=os.environ.get(row['api_key_env']),
+                   base_url=os.environ.get(row['base_url_env']),
+                   enabled=enabled, temperature=temperature, client=client)
+    raise ValueError('unsupported backbone provider')

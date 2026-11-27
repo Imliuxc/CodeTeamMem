@@ -8,7 +8,7 @@ from .factory import Factory
 from .project import save, digest, tree
 from .project_factory import Batch, exclusive, require_batch
 from .stage1_errors import CalibrationFailed, EnvError, EvidenceInsufficient
-from .stage1_provider import OpenAIChatProvider, Utf8BoundTokenizer
+from .stage1_provider import OpenAIChatProvider, Utf8BoundTokenizer, backbone_config, provider_for_backbone
 
 
 def run_project(project, action, *, stage=None, provider=None, tokenizer=None, budget=None,
@@ -66,10 +66,14 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
             raise ValueError('V2 run requires a positive explicit --budget')
         if isinstance(provider, OpenAIChatProvider):
             project.require_models()
+            if stage == 2 and provider.model != backbone_config(project.config)['model']:
+                raise ValueError('Gate 2 requires the admission backbone')
         if provider is None:
             models = project.require_models()
-            provider = OpenAIChatProvider.from_env(enabled=True, model=models['verifier'],
-                                                   temperature=project.config['qa']['temperature'])
+            provider = (provider_for_backbone(project.config, enabled=True,
+                         temperature=project.config['qa']['temperature']) if stage == 2 else
+                        OpenAIChatProvider.from_env(enabled=True, model=models['verifier'],
+                         temperature=project.config['qa']['temperature']))
         if factory.state['gate'] and approval != project.version:
             raise ValueError('Gate requires --approve '+project.version)
         if stage == 2 and reviewer is None:
