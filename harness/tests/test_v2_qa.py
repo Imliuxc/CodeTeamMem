@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from types import SimpleNamespace
 from pathlib import Path
 import pytest
@@ -60,6 +61,24 @@ def test_raw_replay_and_budget(project):
     assert v2_qa.replay(project,'clawback_01',persisted)['prior_probe'] == report['prior_probe']
     report['records'][0]['raw_answer']='{}'
     with pytest.raises(ValueError,match='outcome'):v2_qa.replay(project,'clawback_01',report)
+
+
+def test_recompute_replays_raw_without_mutating_source(project):
+    expected={v2_qa.prompt(i):i['expected'] for i in v2_qa.items(project,'clawback_01')}
+    class Provider:
+        model='mock'
+        def __call__(self,text,*,max_output):
+            return {'text':'<FINAL>'+json.dumps({'result':expected[text]})+'</FINAL>',
+                    'usage_tokens':1}
+    report=v2_qa.calibrate(project,'clawback_01',Provider(),Utf8BoundTokenizer(),BudgetGuard(1000000,enabled=True))
+    source=deepcopy(report)
+    source['negative_control']={'legacy':'stale'}
+    recomputed=v2_qa.recompute(project,'clawback_01',source)
+    assert source['negative_control']=={'legacy':'stale'}
+    assert recomputed['records']==source['records']
+    assert recomputed['negative_control']==report['negative_control']
+    with pytest.raises(ValueError,match='negative_control'):
+        v2_qa.replay(project,'clawback_01',source)
 
 
 def test_candidate_per_attribute(project):
@@ -135,6 +154,42 @@ def test_reasoning_json_does_not_override_final():
     assert v2_qa.parse('Draft {"result":{"x":9}}\n<FINAL>{"result":{"x":1}}</FINAL>', {'x'}) == {'x':1}
 
 
+def test_bound_recovery_is_lenient_but_never_changes_accuracy():
+    raw = ('draft <FINAL>{"result":{"a":9}}</FINAL> '
+           'do not repeat <FINAL> then '
+           '<FINAL>```json\n{"result":{"a":1,"b":0}}\n```</FINAL>')
+    with pytest.raises(ValueError):
+        v2_qa.parse(raw, {'a','b','c'})
+    recovered = v2_qa.bound_recovery(raw, {'a':1,'b':2,'c':3})
+    assert recovered == {
+        'recoverable': True,
+        'missing_ids': ['c'],
+        'wrong_values': {'b': {'expected':2, 'recovered':[0]}},
+        'possibly_correct_ids': ['a'],
+        'possibly_exact': False,
+    }
+    metrics = v2_qa.diagnostics([dict(
+        item={'expected':{'a':1,'b':2,'c':3}}, answer={}, outcome='parse_error')])
+    assert metrics['instance_correct'] == 0 and metrics['per_instance'] == 0
+
+
+def test_bound_recovery_keeps_unrecoverable_content_conservative():
+    assert v2_qa.bound_recovery('no final block', {'a':1,'b':2}) == {
+        'recoverable': False,
+        'missing_ids': None,
+        'wrong_values': None,
+        'possibly_correct_ids': ['a','b'],
+        'possibly_exact': True,
+    }
+
+
+def test_recovered_duplicate_wrong_value_blocks_possible_exact():
+    recovered = v2_qa.bound_recovery(
+        '<FINAL>{"result":{"a":1,"a":2}}</FINAL>', {'a':1})
+    assert recovered['wrong_values'] == {'a': {'expected':1, 'recovered':[1,2]}}
+    assert not recovered['possibly_exact'] and recovered['possibly_correct_ids'] == []
+
+
 def test_uniform_output_chance_correction():
     r=v2_qa.diagnostics([dict(item={'expected':{'a':1,'b':2}},answer={'a':1,'b':0},outcome='model_wrong',answer_spaces={'a':4,'b':6})])
     assert r['chance_accuracy']==pytest.approx((1/4+1/6)/2)
@@ -195,3 +250,25 @@ def test_parse_reason_persisted(project):
     report=v2_qa.calibrate(project,'clawback_01',Provider(),Utf8BoundTokenizer(),BudgetGuard(1000000,enabled=True))
     assert all(r['parse_error_reason']=='exactly one FINAL block required: open=0, close=0' for r in report['records'])
     assert report['negative_control']['single_role_worst_case']==1
+
+
+def test_negative_control_bound_uses_recovered_values(project):
+    expected={v2_qa.prompt(i):i for i in v2_qa.items(project,'clawback_01')}
+    class Provider:
+        model='mock'
+        def __call__(self,text,*,max_output):
+            item=expected[text]
+            answer=dict(item['expected'])
+            if item['regime'] not in ('full_facts','oracle_rule'):
+                answer.pop(next(reversed(answer)))
+            return {'text':'<FINAL>'+json.dumps({'result':answer})+'</FINAL>',
+                    'usage_tokens':1}
+    report=v2_qa.calibrate(project,'clawback_01',Provider(),Utf8BoundTokenizer(),BudgetGuard(1000000,enabled=True))
+    assert report['metrics']['prior_probe']['instance_correct']==0
+    assert report['negative_control']['single_role_worst_case']==0
+    prior_calls=report['denominators']['prior_probe']
+    prior_instances=report['metrics']['prior_probe']['instance_denominator']
+    assert report['negative_control']['prior_per_instance_upper']==pytest.approx(
+        (prior_instances-prior_calls)/prior_instances)
+    assert all(row['recoverable'] and not row['possibly_exact']
+               for row in report['negative_control']['parse_error_recovery'])

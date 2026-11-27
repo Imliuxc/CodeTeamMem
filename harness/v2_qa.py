@@ -15,6 +15,70 @@ from . import stage1_design_review as design
 DEFAULT_REASONING_CHAR_LIMIT = 800
 
 
+class _JSONObjectPairs(list):
+    """Distinguish JSON objects from arrays while retaining duplicate keys."""
+
+
+def _recover_bound_result(raw):
+    """Recover the last FINAL-like result object for conservative bounds only.
+
+    This deliberately does not share the strict accuracy parser.  It accepts a
+    JSON object surrounded by other text inside the last complete FINAL-like
+    block, but retains duplicate values so any recovered wrong value can make
+    exact correctness impossible.
+    """
+    if not isinstance(raw, str):
+        return None
+    close = raw.rfind('</FINAL>')
+    if close < 0:
+        return None
+    open_ = raw.rfind('<FINAL>', 0, close)
+    if open_ < 0:
+        return None
+    content = raw[open_ + len('<FINAL>'):close]
+    decoder = json.JSONDecoder(object_pairs_hook=_JSONObjectPairs)
+    candidates = []
+    for start, char in enumerate(content):
+        if char != '{':
+            continue
+        try:
+            value, _ = decoder.raw_decode(content, start)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(value, _JSONObjectPairs):
+            continue
+        result_objects = [item for key, item in value
+                          if key == 'result' and isinstance(item, _JSONObjectPairs)]
+        if result_objects:
+            candidates.append((start, result_objects))
+    if not candidates:
+        return None
+    values = {}
+    for result in candidates[-1][1]:
+        for key, value in result:
+            values.setdefault(key, []).append(value)
+    return values
+
+
+def bound_recovery(raw, expected):
+    """Describe only what a parse error can still possibly get correct."""
+    values = _recover_bound_result(raw)
+    if values is None:
+        return dict(recoverable=False, missing_ids=None, wrong_values=None,
+                    possibly_correct_ids=list(expected), possibly_exact=True)
+    missing = [key for key in expected if key not in values]
+    wrong = {
+        key: dict(expected=expected[key], recovered=values[key])
+        for key in expected if key in values and any(
+            type(value) is not int or value != expected[key]
+            for value in values[key])
+    }
+    possible = [key for key in expected if key in values and key not in wrong]
+    return dict(recoverable=True, missing_ids=missing, wrong_values=wrong,
+                possibly_correct_ids=possible,
+                possibly_exact=not missing and not wrong)
+
+
 def _positive_reasoning_char_limit(value):
     if type(value) is not int or value < 1:
         raise ValueError('positive qa.reasoning_char_limit required')
@@ -166,7 +230,11 @@ def summarize(project, case, records):
         except (ValueError,TypeError):
             outcome, answer = 'parse_error', None
         if row.get('outcome') != outcome: raise ValueError('QA outcome evidence changed')
-        replayed.append(dict(answer_spaces=spaces[item['context']], item=item, outcome=outcome, answer=answer or {}, points={r['id']:r['points'] for r in project.compiled[case]['instances'] if r['set']=='validation' and r['context']==item['context']}, choice=classify(project,case,item,answer) if item['regime']=='prior_probe' else None))
+        recovery = bound_recovery(row['raw_answer'], item['expected']) if outcome == 'parse_error' else None
+        replayed.append(dict(answer_spaces=spaces[item['context']], item=item, outcome=outcome,
+                             answer=answer or {}, bound_recovery=recovery,
+                             points={r['id']:r['points'] for r in project.compiled[case]['instances'] if r['set']=='validation' and r['context']==item['context']},
+                             choice=classify(project,case,item,answer) if item['regime']=='prior_probe' else None))
     regimes = list(dict.fromkeys(r['item']['regime'] for r in replayed))
     if project.config.get('stage2', {}).get('gate_scoring', 'per_instance') != 'per_instance':
         raise ValueError('Gate 2 can-do scoring must be per_instance')
@@ -198,14 +266,25 @@ def summarize(project, case, records):
                   full_facts=rates['full_facts']>=cfg['verify']['full_history_min'],
                   oracle_rule=rates['oracle_rule']>=cfg['verify']['oracle_rule_min'],
                   headroom=headroom>=cfg['discrimination']['min_headroom'])
-    # Unparseable negative controls cannot be used as evidence of low ability.
+    # Recovery is used only for conservative bounds. Strict accuracy above is
+    # unchanged: every parse_error still contributes zero correct instances.
     upper = {}
     for regime in regimes:
         selected = [r for r in replayed if r['item']['regime']==regime]
-        if scoring=='batch_exact': upper[regime]=sum(r['outcome'] in ('pass','parse_error') for r in selected)/len(selected)
-        else: upper[regime]=(metrics[regime]['instance_correct']+sum(len(r['item']['expected']) for r in selected if r['outcome']=='parse_error'))/metrics[regime]['instance_denominator']
-    single_upper = max((m['counts']['pass'] + m['counts']['parse_error']) / m['batch_denominator']
-                       for ms in context_metrics.values() for a,m in ms.items() if a.startswith('single_role:'))
+        possible = sum(len(r['bound_recovery']['possibly_correct_ids'])
+                       for r in selected if r['outcome']=='parse_error')
+        upper[regime]=(metrics[regime]['instance_correct']+possible)/metrics[regime]['instance_denominator']
+    single_upper_by_context = {
+        f'{a}@{c}': sum(r['outcome']=='pass' or (
+            r['outcome']=='parse_error' and r['bound_recovery']['possibly_exact'])
+            for r in replayed if r['item']['context']==c and r['item']['regime']==a) / m['batch_denominator']
+        for c, ms in context_metrics.items() for a, m in ms.items()
+        if a.startswith('single_role:')
+    }
+    single_upper = max(single_upper_by_context.values())
+    recovery_rows = [dict(item_id=r['item']['item_id'], regime=r['item']['regime'],
+                          context=r['item']['context'], **r['bound_recovery'])
+                     for r in replayed if r['outcome']=='parse_error']
     checks['negative_control_evidence'] = (single_upper<=cfg['verify']['single_role_max'] and rates['oracle_rule']-upper['prior_probe']>=cfg['discrimination']['min_headroom'])
     failed = [k for k,v in checks.items() if not v]
     return dict(case=case,stage=2,complete=True,gate_scoring=scoring,metrics=metrics,per_context_metrics=context_metrics,headroom_by_scoring={s:metrics['oracle_rule'][s]-metrics['prior_probe'][s] for s in ('per_instance','batch_exact')},accuracy=rates,headroom=headroom,single_role_max=single,
@@ -213,18 +292,32 @@ def summarize(project, case, records):
                 prior_probe=dict(runs=cfg['prior_probe']['runs'],temperature=cfg['prior_probe']['temperature'],
                                  answers=[dict(item_id=r['item']['item_id'],**classify(project,case,r['item'],r['answer'] if r['outcome']!='parse_error' else None,evidence=True)) for r in probe],choice_distribution=distribution,counts=counts,per_context_counts=context_counts,denominators=denominators,denominator_rule='classified + ambiguous + no_match; n/a and masked excluded',classified_fraction=classified,min_classified_fraction=minimum,team_value_share=shares,limit=limits,passed=checks['prior_probe']),
                 codex_design_review='pending',qa_gate=dict(passed=not failed,failed_checks=failed),
-                negative_control=dict(single_role_worst_case=single_upper, prior_per_instance_upper=upper['prior_probe'], headroom_lower=rates['oracle_rule']-upper['prior_probe']),
+                negative_control=dict(
+                    rule='recovery is bound-only; unrecoverable parse errors remain possibly correct; recovered missing/wrong expected values cannot be correct',
+                    single_role_worst_case=single_upper,
+                    single_role_worst_case_by_context=single_upper_by_context,
+                    prior_per_instance_upper=upper['prior_probe'],
+                    headroom_lower=rates['oracle_rule']-upper['prior_probe'],
+                    parse_error_recovery=recovery_rows),
                 gate=dict(passed=False,failed_checks=failed+['codex_design_review']),passed=False)
 
 
-def replay(project, case, report):
+def recompute(project, case, report):
+    """Recompute a Stage 2 report from immutable raw answers without QA calls."""
     if report.get('case')!=case or report.get('stage')!=2 or report.get('complete') is not True:
         raise ValueError('incomplete/wrong V2 QA report')
     if report.get('inputs') != digest(dict(compiled=project.compiled[case], config=project.config)):
         raise ValueError('V2 QA inputs changed')
+    updated = copy.deepcopy(report)
+    updated.update(summarize(project, case, report['records']))
+    return updated
+
+
+def replay(project, case, report):
+    updated = recompute(project, case, report)
     result = summarize(project,case,report['records'])
     for key in ('metrics','per_context_metrics','gate_scoring','headroom_by_scoring','accuracy','headroom','single_role_max','negative_control','per_context','denominators','prior_probe','qa_gate'):
-        if report.get(key)!=result[key]: raise ValueError('V2 QA summary changed: '+key)
+        if report.get(key)!=updated[key]: raise ValueError('V2 QA summary changed: '+key)
     return result
 
 

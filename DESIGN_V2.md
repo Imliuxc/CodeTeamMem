@@ -361,3 +361,8 @@ QA门禁通过后才调用原有Codex五项设计审查；本轮仅准入模型Q
 
 ## Round 5（2026-11-27 项目负责人已决定）
 所有 QA 档位共用有界推理约定：推理不超过 `qa.reasoning_char_limit` 个中文字符，默认 800；不确定时仍根据现有信息给出最佳答案，并始终输出唯一 `<FINAL>{"result":{"示例ID":0}}</FINAL>` 块。字面 FINAL 示例和严格解析规则不变。`qa.max_output_tokens` 从 4096 调为 6144，仅增加输出容量；Gate、门槛、负对照最坏情况规则、数据和配方均不变。
+
+## Round 6（2026-11-27 项目负责人已决定）
+负对照的 `parse_error` 仅在其可恢复最终内容与整批全对相容时，才计入 whole-context exact 最坏上界：可恢复 JSON 中任一预期 ID 缺失，或任一可恢复的预期 ID 值错误，都使整批全对不可能。没有完整 FINAL-like 块或 JSON 不可解析时，继续保守认为可能全对。prior 逐实例上界使用同一规则：已恢复的缺失/错值实例不计可能正确。宽松恢复器只从最后完整 FINAL-like 块提取 `result` JSON，仅服务该上界；严格解析、固定分母及所有准确率中 `parse_error=失败` 不变。
+
+例：`B/single_role:dev_infra_ops` 的最终 JSON 只列出 3/4 个 ID，缺 `605bc6b99c98f4999534ae03`（预期 800），故 whole-context exact 不可能。

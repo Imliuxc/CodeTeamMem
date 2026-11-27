@@ -98,3 +98,8 @@ QA门禁通过后才调用原有Codex五项设计审查；本轮仅准入模型Q
 
 ## Round 5（2026-11-27 项目负责人已决定）
 所有 QA regime 通过 `harness/v2_qa.py` 的共享 instruction 限制推理最多 `qa.reasoning_char_limit` 个中文字符，默认 800。不确定时仍须依现有信息给出最佳答案，并始终输出唯一 `<FINAL>{"result":{"示例ID":0}}</FINAL>` 块。字面 FINAL 示例、解析器、固定分母与 parse_error 处理不变。`qa.max_output_tokens` 由 4096 提高为 6144。本决定不修改 Gate、阈值、负对照最坏情况规则、数据或配方；新指纹运行不回写历史记录。
+
+## Round 6（2026-11-27 项目负责人已决定）
+负对照最坏情况不再把所有 `parse_error` 无条件视为可能整批全对。仅用于上界的宽松恢复器从最后一个完整 FINAL-like 块中提取 `result` JSON；它不参与严格准确率判分。若无块或 JSON 无法恢复，仍保守认为可能全对；若可恢复，只有全部预期 ID 都存在且所有可恢复的预期 ID 值都严格正确时，才计为可能 whole-context exact。prior 逐实例上界同理：可恢复时，缺失或值错的实例不能计为可能正确。`parse_error` 在所有准确率指标中仍是失败，分母、Gate 阈值和原始回答均不变。
+
+例：`B/single_role:dev_infra_ops` 的最终 JSON 只列出 4 个预期 ID 中的 3 个，缺少 `605bc6b99c98f4999534ae03`（预期 800），因此 whole-context exact 已不可能，不再把该条加入整批全对上界。

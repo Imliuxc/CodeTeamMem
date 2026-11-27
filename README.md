@@ -303,3 +303,6 @@ QA门禁通过后才调用原有Codex五项设计审查；本轮仅准入模型Q
 
 ## Round 5（2026-11-27 项目负责人已决定）
 所有 QA regime 的共享提示限制推理最多 `qa.reasoning_char_limit` 个中文字符（默认 800）；不确定时仍须依现有信息给出最佳答案，并始终输出唯一 FINAL 块。字面 FINAL 示例和严格解析不变；`qa.max_output_tokens` 调为 6144。Gate、阈值、负对照最坏情况规则、数据和配方均未改动。
+
+## Round 6（2026-11-27 项目负责人已决定）
+Stage 2 负对照最坏上界改为“可恢复内容相容”：宽松恢复器只用于上界，从最后完整 FINAL-like 块提取 `result` JSON。若无法恢复，`parse_error` 仍保守计为可能整批全对；若可恢复，任一预期 ID 缺失或任一可恢复值错误，都不得计为可能 whole-context exact。prior 逐实例上界同样不把已恢复的缺失/错值实例计为可能正确。严格准确率判分完全不变，所有 `parse_error` 仍计0分并保留固定分母。例：`B/single_role:dev_infra_ops` 最终 JSON 只有 3/4 个 ID，缺 `605bc6b99c98f4999534ae03`（预期 800），因此整批全对已不可能。
