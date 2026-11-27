@@ -1,6 +1,7 @@
 import itertools
 import math
 from .instances import SETS, answer
+from .exposure import revealed_values, exposure_report
 
 
 def check(recipe, project, domain, slot, config, line, ctx, paths, rows, events):
@@ -8,6 +9,8 @@ def check(recipe, project, domain, slot, config, line, ctx, paths, rows, events)
     def add(name, passed, detail=None):
         checks.append(dict(name=name, passed=bool(passed), detail=detail))
     attrs = slot['attributes']
+    exposure = exposure_report(events, slot, line, config.get('history', {}).get('max_memory_points_per_event', 1))
+    add('max_memory_points_per_event', all(r['passed'] for r in exposure['events']), exposure)
     add('values_per_attribute_le_3', all(len(a['values']) <= config['alternatives']['max_per_attribute'] for a in attrs.values()))
     add('candidate_combos_ge_3', math.prod(len(a['values']) for a in attrs.values()) >= config['alternatives']['min_count'])
     add('public_default_differs', line['versions'][-1]['state'] != slot['public_default'])
@@ -29,10 +32,13 @@ def check(recipe, project, domain, slot, config, line, ctx, paths, rows, events)
             visible = [e for e in events if e['role']==role and e['purpose'] != 'noise']
             allowed, evidence = {}, {}
             for attr, spec in attrs.items():
-                found = {value: [e['event_id'] for e in visible if spec['phrases'][value] in e['must_express']]
+                found = {value: [e['event_id'] for e in visible if value in revealed_values(e, slot)[attr]]
                          for value in spec['values']}
                 found = {v: ids for v, ids in found.items() if ids}
-                allowed[attr] = list(found) or list(spec['values'])
+                current = line['versions'][-1]['state'][attr]
+                # Conservatively grant knowledge of any exposed current value, even
+                # if stale/rejected values also appear. No authority inference needed.
+                allowed[attr] = [current] if current in found else list(found) or list(spec['values'])
                 evidence[attr] = found
             # Public fallback constrains the effective parameter even without memory.
             for premise in slot['premises'].values():

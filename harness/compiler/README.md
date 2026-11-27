@@ -45,3 +45,18 @@ validation、qa、hidden 各自检查全部情境：逐属性的每对取值，�
 ## 2026-11-27：逐情境单角色不足
 检查来源为每个角色实际可见 skeleton.must_express、slot 属性措辞、公开 fallback 与当前世界；分母为全部情境 × 全部角色，不以跨情境平均掩盖捷径。逐属性收集角色文本明确提到的所有候选值，冲突提议保留全部；没看到取值则保留全域，PM 的泛化批准不泄露隐含的取值。公开前提失效按 fallback 覆盖相应有效属性。枚举一致候选，若全部产生 validation 中的正确输出则拒绝该情境，空实例亦失败；报告候选约束、可见事件 ID 和产生不同输出的反例。这是当前受控措辞生成器的结构检查，不是自然语言推理或心理因果证明；未来新增可携带属性值的表达方式时须扩展解析。
 C1 最小配方修改：carrier_bills 从 true 改为 false，同时保留 subsidy_active=false 的实付回退。旧 C1 的 QA 单角色已持有唯一未知的 boundary=le，会被新检查拒绝；新 C1 还需 ops 的 on_stop=frozen_keep，因此需要跨角色。停收情境中冻结单仍可检验 basis、boundary，tested_points 不再只保留 on_stop。
+
+
+## Round 7（2026-11-27 项目负责人已决定）
+实现模板逐属性分行；历史 unified diff 使用零行上下文，每次局部改动只暴露该版本改变的属性。k39 原来单行 params 同时显示 basis=store_list、boundary=le、on_stop=frozen_keep、fee=600、over_threshold_fee=200；现在只有：
+```diff
+--- v5
++++ v6
+@@ -7 +7 @@
+-        'fee': 800,
++        'fee': 600,
+```
+新增 construction `history.max_memory_points_per_event: 1`（默认1，正整数）。分母为全部编译历史事件，包括 chat/log/diff 与噪声；扫描 must_express/diff/text/log 内容，不相信 memory_points 标签。检测 slot 精确候选措辞、显式 exposure_phrases 别名（如日志“超过门槛的订单也产生200分结算费用”）及 Python 字典键值/属性赋值，diff 增删行和上下文均计入；相同现行点重复只算一次，非现行值不计。超过限额使编译静态检查失败。它是受控模板的机械检查，不宣称理解任意自然语言改写；自由生成历史仍须 Stage 4 语义验真，未提供的文本不能视为已验证。
+每角色×情境静态枚举与 Stage 2 single_role 都包含该角色 implement/diff 文本；full_facts 同样包含 diff。静态检测保守授予角色任何已显露的现行值（即使同时出现旧值或废案），公开前提回退仍约束有效值；必须存在产生不同 validation 输出的相容候选，才判单角色不足。这是结构可区分性，不是模型行为归因。
+配方 implemented_by 独立于 proposed_by/approved_by：e1/e8/e9 配置由 dev_infra_ops 提交；e2/e5/e6 口径、边界、停收逻辑由 dev_backend 实现。提议与 PM 批准结构不变。k39 归运维，仅暴露 MP4（fee=600）；其他四项需其他事件。
+设计审查每项 source 必须恰好为一个 manifest 路径，JSON Schema enum 列出全部合法路径；locator 单独定位，禁止拼接路径，严格验证器不放宽。所有现行结论以新指纹证据为准；旧运行记录只读。Stage 2 固定分母、parse_error 计失败、Round 6 上界、Gate 阈值不变。

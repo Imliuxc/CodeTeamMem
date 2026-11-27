@@ -259,3 +259,31 @@ def test_role_holding_all_numeric_values_is_rejected(inputs):
             e['proposed_by']='qa_engineer'
     report = compile_design(**inputs)['static_check']
     assert 'per_context_single_role_insufficient' in failed(report)
+
+
+def test_history_exposure_detects_content_not_tags(inputs, design):
+    event = next(e for e in design['skeleton'] if e['event_id']=='k39')
+    assert event['diff'] == "--- v5\n+++ v6\n@@ -7 +7 @@\n-        'fee': 800,\n+        'fee': 600,\n"
+    event['memory_points'] = []
+    event['diff'] += "+    params = {'basis': 'store_list', 'boundary': 'le', 'on_stop': 'frozen_keep', 'fee': 600, 'over_threshold_fee': 200}\n"
+    report = recheck(inputs, design)
+    check = next(c for c in report['checks'] if c['name']=='max_memory_points_per_event')
+    assert not check['passed']
+    assert check['detail']['worst_event']['count']==5
+    assert 'per_context_single_role_insufficient' in failed(report)
+    inputs['config']['history']['max_memory_points_per_event']=5
+    assert 'max_memory_points_per_event' not in failed(recheck(inputs, design))
+
+
+@pytest.mark.parametrize('carrier', ['chat', 'log', 'git_diff'])
+def test_history_text_exposure(inputs, design, carrier):
+    event=design['skeleton'][0]
+    event.update(kind=carrier, must_express='按自营商品原标价判断；不超过门槛（含等于）都追回', memory_points=[])
+    assert 'max_memory_points_per_event' in failed(recheck(inputs, design))
+
+
+@pytest.mark.parametrize('value', [0, -1, True, 1.5])
+def test_invalid_history_exposure_limit(inputs, value):
+    inputs['config']['history']['max_memory_points_per_event']=value
+    with pytest.raises(ValueError, match='history.max_memory_points'):
+        compile_design(**inputs)

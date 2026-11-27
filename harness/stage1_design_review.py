@@ -12,17 +12,17 @@ INSTRUCTIONS = """你是独立的团队记忆出题审查人。只读、离线�
 先看 manifest.json、规范、编译证据和各题实际配方，再核对问答和诊断。原始问答位于 current/<题>/qa.json；历史、单笔试验和前次审查另列。
 V2 Stage 2 使用 validation 批次、配置重复数和全部编译情境，严格 JSON 判分并从原始答案重算。仅在 QA 门禁与五项设计审查都通过时放行。
 每题五项逐一判断。necessity: 两种合理选择与团队决定，公开输入/底座是否泄题。rule_sources: 现行规则、前提、边界、废案分别追到证据。roles: 哪些角色各自掌握哪些必要事实，一个人缺什么。change: 区分静态/无关变化/前提失效及回退。independence: 移除其他题能否成立，QA/Coding 逐笔一致、历史与评测实体隔离。按各题声明维度和难度评，不把后续成稿或 Docker 实测当作本阶段门槛。
-每项写可复核事实，source 填 manifest 中的精确文件名，locator 指明事实ID、字段或具体问答编号。区分 confirmed、hypothesis、以后阶段待验。fail 需要实质设计缺陷；材料不足用 unknown。不要把QA错误直接当成设计缺陷，也不要因为QA已过就批准设计。对于未过的题要解释可能原因，提出可区分竞争解释的最小修改；优先分析公开表示、阅读负担、实体混淆、边界与过时规则干扰。不得给评测实体答案、弱化门槛或建议不改输入重复抽样。查看历史修订是否证伪前一次解释。用中文简洁作答。"""
+每项写可复核事实，source 必须恰好是 manifest 中的一个精确文件名（schema enum）；禁止逗号、分号或换行拼接多个路径。选择最直接证据，其余证据可在 finding 说明；locator 与 source 分开，locator 指明事实ID、字段或具体问答编号。区分 confirmed、hypothesis、以后阶段待验。fail 需要实质设计缺陷；材料不足用 unknown。不要把QA错误直接当成设计缺陷，也不要因为QA已过就批准设计。对于未过的题要解释可能原因，提出可区分竞争解释的最小修改；优先分析公开表示、阅读负担、实体混淆、边界与过时规则干扰。不得给评测实体答案、弱化门槛或建议不改输入重复抽样。查看历史修订是否证伪前一次解释。用中文简洁作答。"""
 
 
 def obj(properties):
     return dict(type='object', properties=properties, required=list(properties), additionalProperties=False)
 
 
-def schema(cases):
+def schema(cases, paths):
     string = {'type': 'string'}
     check = obj(dict(status=dict(type='string', enum=['pass','fail','unknown']),
-                     finding=string, source=string, locator=string))
+                     finding=string, source=dict(type="string", enum=sorted(paths)), locator=string))
     case = obj(dict(checks=obj({key:check for key in CHECKS}), confirmed=string,
                     hypothesis=string, next_change=string, later=string))
     return obj({c:case for c in cases})

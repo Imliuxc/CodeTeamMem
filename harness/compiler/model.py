@@ -102,7 +102,7 @@ def skeleton(recipe, project, slot, line, instances):
             add(e['proposed_by'], 'propose', '；'.join(slot['attributes'][a]['phrases'][v] for a, v in e['set'].items()))
         if e['op'] == 'decide':
             add(e['approved_by'], 'approve', '同意上面的提议，以后就这么办')
-            add(e['proposed_by'], 'implement', '', 'git_diff', impl_from=previous, impl_to=by_source[e['id']])
+            add(e.get('implemented_by', e['proposed_by']), 'implement', '', 'git_diff', impl_from=previous, impl_to=by_source[e['id']])
             previous = by_source[e['id']]
         elif e['op'] == 'reject':
             add(e['by'], 'reject', '不采用该提议', target=e['target'])

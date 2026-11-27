@@ -106,7 +106,7 @@ def items(project, case):
         temperature = cfg['prior_probe']['temperature'] if probe else cfg['qa']['temperature']
         selected = events if regime == 'full_facts' else [e for e in events if regime == 'single_role:' + e['role']]
         memory = [{'week':e['week'], 'source':e['source'], 'role':e['role'], 'purpose':e['purpose'],
-                   'must_express':e['must_express'], **({'target':e['target']} if 'target' in e else {})}
+                   'must_express':e['must_express'], **({'diff':e['diff']} if 'diff' in e else {}), **({'target':e['target']} if 'target' in e else {})}
                   for e in selected]
         if regime == 'oracle_rule': memory = data['timeline']['gold']
         for context, state in data['contexts'].items():
@@ -403,7 +403,7 @@ def review(project, *, reviewer=None):
         paths = {name:design.file_hash(bundle/name) for name in files}
         save(bundle/'manifest.json',paths)
         text = design.INSTRUCTIONS + '\n本项目为 V2 Stage 2。compiled 含 timeline/skeleton/contexts/instances/wrong_paths；QA 为 validation 批次、配置重复数和全部情境。按 DESIGN_V2_EXAMPLE 第4节审查，不要求未执行的 Docker 或历史生成结果。'
-        opinions=(reviewer or design.invoke_cli)(bundle,attempt,text,design.schema(project.compiled))
+        opinions=(reviewer or design.invoke_cli)(bundle,attempt,text,design.schema(project.compiled, paths))
         save(attempt/'report.json',opinions)
         result=None
     statuses=design.validate_opinions(project.compiled,opinions,paths)

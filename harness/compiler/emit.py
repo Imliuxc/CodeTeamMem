@@ -2,9 +2,12 @@ import difflib
 
 
 def implementation(slot, params, premises=(), world_override=None):
+    assignments = '\n'.join(f'        {a!r}: {v!r},' for a, v in params.items())
     return f'''def settle_return(order, world):
     world = dict({world_override!r} or world)
-    params = {params!r}.copy()
+    params = {{
+{assignments}
+    }}
     for premise in {list(premises)!r}:
         if world[premise['world_var']] != premise['holds_when']:
             params.update({{a: premise['fallback'][a] for a in premise['governs']}})
@@ -25,5 +28,5 @@ def implementations(slot, line, paths, events):
     for e in events:
         if e['purpose'] == 'implement':
             old, new = e['impl_from'], e['impl_to']
-            e['diff'] = ''.join(difflib.unified_diff(sources.get(old, '').splitlines(True), sources[new].splitlines(True), fromfile=str(old), tofile=new))
+            e['diff'] = ''.join(difflib.unified_diff(sources.get(old, '').splitlines(True), sources[new].splitlines(True), fromfile=str(old), tofile=new, n=0))
     return sources

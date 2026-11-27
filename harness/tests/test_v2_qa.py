@@ -272,3 +272,19 @@ def test_negative_control_bound_uses_recovered_values(project):
         (prior_instances-prior_calls)/prior_instances)
     assert all(row['recoverable'] and not row['possibly_exact']
                for row in report['negative_control']['parse_error_recovery'])
+
+
+def test_review_source_enum_is_single_manifest_path():
+    from benchmark4.harness.stage1_design_review import schema
+    paths={'compiled/a.json':'hash', 'current/qa.json':'hash'}
+    result=schema(['case'], paths)
+    source=result['properties']['case']['properties']['checks']['properties']['roles']['properties']['source']
+    assert source=={'type':'string','enum':sorted(paths)}
+
+
+def test_single_role_includes_own_code_events(project):
+    item=next(i for i in v2_qa.items(project,'clawback_01') if i['regime']=='single_role:dev_infra_ops')
+    code=[e for e in item['memory_text'] if e['purpose']=='implement']
+    assert {e['source'] for e in code}=={'e1','e8','e9'}
+    assert all(e['diff'] for e in code)
+    assert all(e['role']=='dev_infra_ops' for e in item['memory_text'])

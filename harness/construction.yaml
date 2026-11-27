@@ -163,3 +163,6 @@ budgets:
 stage2:
   single_role_repeats: 6
   gate_scoring: per_instance
+
+history:
+  max_memory_points_per_event: 1

@@ -54,7 +54,7 @@ def generate(project, generator, verifier, tokenizer, guard, *, guards=None):
             audit.append(row)
             if event['kind'] == 'git_diff':
                 old,new = event['impl_from'],event['impl_to']
-                text = ''.join(difflib.unified_diff(data['impls'].get(old,'').splitlines(True), data['impls'][new].splitlines(True),fromfile=str(old),tofile=new))
+                text = ''.join(difflib.unified_diff(data['impls'].get(old,'').splitlines(True), data['impls'][new].splitlines(True),fromfile=str(old),tofile=new,n=0))
                 if text != event['diff']: raise ValueError('compiler implementation diff changed')
                 row.update(passed=True,artifact='compiler_diff')
             elif event['kind'] == 'pytest':

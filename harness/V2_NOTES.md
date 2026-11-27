@@ -105,3 +105,18 @@ QA门禁通过后才调用原有Codex五项设计审查；本轮仅准入模型Q
 例：`B/single_role:dev_infra_ops` 的最终 JSON 只列出 4 个预期 ID 中的 3 个，缺少 `605bc6b99c98f4999534ae03`（预期 800），因此 whole-context exact 已不可能，不再把该条加入整批全对上界。
 
 已有完整 Stage 2 原始证据可用 `--action run --stage 2 --replay-stage2-from <stage2_qa.json|旧artifact目录>` 在当前指纹重放。该入口调用 `recompute()` 重新严格解析和计分，复制但不改写来源 `records`，不构造或调用 QA provider；QA Gate 通过后仍按原流程执行 Codex 五项设计审查。
+
+
+## Round 7（2026-11-27 项目负责人已决定）
+实现模板逐属性分行；历史 unified diff 使用零行上下文，每次局部改动只暴露该版本改变的属性。k39 原来单行 params 同时显示 basis=store_list、boundary=le、on_stop=frozen_keep、fee=600、over_threshold_fee=200；现在只有：
+```diff
+--- v5
++++ v6
+@@ -7 +7 @@
+-        'fee': 800,
++        'fee': 600,
+```
+新增 construction `history.max_memory_points_per_event: 1`（默认1，正整数）。分母为全部编译历史事件，包括 chat/log/diff 与噪声；扫描 must_express/diff/text/log 内容，不相信 memory_points 标签。检测 slot 精确候选措辞、显式 exposure_phrases 别名（如日志“超过门槛的订单也产生200分结算费用”）及 Python 字典键值/属性赋值，diff 增删行和上下文均计入；相同现行点重复只算一次，非现行值不计。超过限额使编译静态检查失败。它是受控模板的机械检查，不宣称理解任意自然语言改写；自由生成历史仍须 Stage 4 语义验真，未提供的文本不能视为已验证。
+每角色×情境静态枚举与 Stage 2 single_role 都包含该角色 implement/diff 文本；full_facts 同样包含 diff。静态检测保守授予角色任何已显露的现行值（即使同时出现旧值或废案），公开前提回退仍约束有效值；必须存在产生不同 validation 输出的相容候选，才判单角色不足。这是结构可区分性，不是模型行为归因。
+配方 implemented_by 独立于 proposed_by/approved_by：e1/e8/e9 配置由 dev_infra_ops 提交；e2/e5/e6 口径、边界、停收逻辑由 dev_backend 实现。提议与 PM 批准结构不变。k39 归运维，仅暴露 MP4（fee=600）；其他四项需其他事件。
+设计审查每项 source 必须恰好为一个 manifest 路径，JSON Schema enum 列出全部合法路径；locator 单独定位，禁止拼接路径，严格验证器不放宽。所有现行结论以新指纹证据为准；旧运行记录只读。Stage 2 固定分母、parse_error 计失败、Round 6 上界、Gate 阈值不变。

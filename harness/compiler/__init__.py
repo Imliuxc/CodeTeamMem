@@ -43,6 +43,9 @@ def load_inputs(project_path, case, construction=None, root=ROOT):
 
 
 def validate_inputs(project, domain, recipe, slot, config):
+    maximum = config.get('history', {}).get('max_memory_points_per_event', 1)
+    if type(maximum) is not int or maximum < 1:
+        raise ValueError('history.max_memory_points_per_event must be a positive integer')
     chain = recipe['evolution_chain']
     if not chain or not any(e['op'] == 'decide' for e in chain):
         raise ValueError('At least one effective version is required')

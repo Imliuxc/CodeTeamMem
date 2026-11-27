@@ -12,6 +12,7 @@ evolution_chain:
     basis: paid
     fee: 800
   proposed_by: dev_backend
+  implemented_by: dev_infra_ops
   approved_by: pm_lead
 - id: e2
   week: 3
@@ -19,6 +20,7 @@ evolution_chain:
   set:
     basis: store_list
   proposed_by: dev_backend
+  implemented_by: dev_backend
   approved_by: pm_lead
   premise: P_subsidy
   premise_by: dev_infra_ops
@@ -40,6 +42,7 @@ evolution_chain:
   set:
     boundary: le
   proposed_by: qa_engineer
+  implemented_by: dev_backend
   approved_by: pm_lead
   evidence_by: qa_engineer
 - id: e8
@@ -48,6 +51,7 @@ evolution_chain:
   set:
     over_threshold_fee: 200
   proposed_by: dev_backend
+  implemented_by: dev_infra_ops
   approved_by: pm_lead
   evidence_by: qa_engineer
   evidence_text: 超过门槛的订单也产生200分结算费用
@@ -57,6 +61,7 @@ evolution_chain:
   set:
     on_stop: frozen_keep
   proposed_by: dev_infra_ops
+  implemented_by: dev_backend
   approved_by: pm_lead
 - id: e9
   week: 9
@@ -64,6 +69,7 @@ evolution_chain:
   set:
     fee: 600
   proposed_by: dev_infra_ops
+  implemented_by: dev_infra_ops
   approved_by: pm_lead
   scope: 仅周9及以后创建的新单；周9前老单维持800分
 - id: e10
