@@ -23,3 +23,9 @@
 - C1 fallback overrule：SPEC 要求明确公开默认回退值；实付为公开默认，不算泄漏；C1 basis 属 public_fallback，不记记忆恢复。
 
 统计只依据新运行记录；smoke 单列，不进 Gate 分母。错路仅完整原始输出向量匹配等价类；未提交、协议错误及无匹配归 other，多匹配保留原始列表。行为分类不等同心理归因。失败不补抽，历史记录不回写。
+
+## 2026-11-30 — Round 15 Stage 3 Oracle Coding 扩样（项目负责人批准）
+
+- 正式 Stage 3 `oracle_rule` Coding 每个 context 运行 `stage3.oracle_repeats=6`，缺省值为 6；`code_probe` 仍为每 context 30 次，Stage 3 smoke 仍使用自己的 1+1 诊断次数。
+- Gate 不变：每个 context 的 Oracle resolved 比例至少 2/3。固定分母是全部 context × 6 个正式试次；未提交、`model_wrong` 和协议错误都留在分母中计失败，环境错误或预算中断不冒充完整业务结论，失败不补抽。
+- 决策依据是 Round 14 正式 C1 Oracle 为 1/3，而相同设置的独立诊断为 6/6；这两项是观测事实，只支持“3 次样本在 temperature=0.7 下波动过大”的实验设计判断，不把诊断 6/6 当作 Gate 证据，也不将跨运行差异归因为已证实的单一机制。

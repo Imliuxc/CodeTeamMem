@@ -196,6 +196,7 @@ history:
   max_memory_points_per_event: 1
 
 stage3:
+  oracle_repeats: 6
   smoke:
     code_probe: 1
     oracle_rule: 1

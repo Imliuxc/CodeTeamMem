@@ -171,15 +171,24 @@ class JudgeAdapter:
                     passed_tests=[], failed_tests=result['failed_ids'], judge_result=result)
 
 
+def stage3_runs(config, *, smoke=False):
+    runs = (dict(config['stage3']['smoke']) if smoke else
+            dict(code_probe=config['code_probe']['runs'],
+                 oracle_rule=config['stage3'].get('oracle_repeats', 6)))
+    if set(runs) != {'code_probe', 'oracle_rule'}:
+        raise ValueError('invalid smoke regimes')
+    if any(type(n) is not int or n < 1 for n in runs.values()):
+        raise ValueError('Coding runs must be positive')
+    return runs
+
+
 @scoped(3)
 def stage3(project, case, provider, tokenizer, guard, sandbox_factory=None, *, smoke=False):
     if not guard.enabled: raise RuntimeError('Coding model calls disabled')
     from .coding_protocol import for_coding, session_config, submission_metrics
     provider = for_coding(provider, project.config['coding'].get('temperature',0.7))
     cfg = project.config
-    runs = dict(cfg['stage3']['smoke']) if smoke else dict(code_probe=cfg['code_probe']['runs'], oracle_rule=cfg['qa']['repeats'])
-    if set(runs) != {'code_probe', 'oracle_rule'}: raise ValueError('invalid smoke regimes')
-    if any(type(n) is not int or n < 1 for n in runs.values()): raise ValueError('Coding runs must be positive')
+    runs = stage3_runs(cfg, smoke=smoke)
     if not 0 <= cfg['coding']['oracle_rule_min'] <= 1: raise ValueError('invalid coding threshold')
     if not 0 <= cfg['code_probe']['max_correct_share_margin'] <= 1: raise ValueError('invalid code probe margin')
     preparation = preflight(project, case, sandbox_factory)

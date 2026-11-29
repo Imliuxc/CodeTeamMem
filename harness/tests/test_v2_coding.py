@@ -24,7 +24,7 @@ def project(tmp_path):
     import yaml
     value = yaml.safe_load((ROOT/'harness/construction.yaml').read_text())
     value['code_probe']['runs'] = 1
-    value['qa']['repeats'] = 1
+    value['stage3']['oracle_repeats'] = 1
     config.write_text(yaml.safe_dump(value))
     return V2Project(target/'project.yaml', construction=config)
 
@@ -115,6 +115,23 @@ def test_stage3_mock_gate(project, monkeypatch):
     assert all(value == 1 for value in result['scores']['oracle_rule'].values())
     assert all(value == 0 for value in result['scores']['code_probe'].values())
     assert (project.case_dir('clawback_01')/'stage3_report.json').is_file()
+
+
+def test_stage3_oracle_repeats_are_independent_from_qa_and_default_to_six(project):
+    config = project._raw_config if hasattr(project, '_raw_config') else project.config
+    config['qa']['repeats'] = 19
+    config['stage3'].pop('oracle_repeats')
+    assert coding.stage3_runs(config) == {'code_probe': 1, 'oracle_rule': 6}
+    config['stage3']['oracle_repeats'] = 4
+    assert coding.stage3_runs(config) == {'code_probe': 1, 'oracle_rule': 4}
+
+
+@pytest.mark.parametrize('value', [0, -1, True, 1.5, '6'])
+def test_stage3_oracle_repeats_must_be_positive_integer(project, value):
+    config = project._raw_config if hasattr(project, '_raw_config') else project.config
+    config['stage3']['oracle_repeats'] = value
+    with pytest.raises(ValueError, match='Coding runs must be positive'):
+        coding.stage3_runs(config)
 
 
 def test_preflight_rejects_unresolved_reference(project, monkeypatch):
