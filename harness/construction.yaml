@@ -165,6 +165,8 @@ discrimination:
 pilot:
   cases_per_difficulty: 2
 coding:
+  reasoning_char_limit: 400
+  temperature: 0.7
   min_fail_per_wrong_path: 2
   oracle_rule_min: 0.6666666666666666
 measurement:

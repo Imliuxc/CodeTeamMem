@@ -384,3 +384,9 @@ SPEC 要求 E2/E3 公开写出明确的常规默认回退；因此 C1 的公开�
 例：早审指出k08可引用的11笔订单全部晚于事件周次，这是历史可信度风险，尚非渲染日志中的实测错误；两审均要求C1/C2在匹配业务条件下比较，不能将A/C1总体差异直接归因于前提失效。详细意见与原始审查记录见 `reports/codex_jobs/stage3_binding_continue_v2_20261129.json`。Stage 3结果另报，以上不代表Gate 3通过。
 
 Stage 4 配置代理回归修复后，新目录为 `b3be007136218f4a0fe4d71a466eceb1b48d4a56ae6a85aaf2d75544ced6b98c`；实测 Stage 1/2/3 digest 与上述新 Gate 2 目录完全相同，Stage 4 digest 改变。向新目录复制当前已审查的证据后，重新核对两份 review manifest、decision、原始QA及指标，未调用模型；来源目录哈希未变。该操作仅适用于摘要相同的本轮新证据，并非迁移旧版 cfd6d080 的 verdict。审计见 `reports/codex_jobs/stage3_binding_port_20261129.json`。
+
+## 2026-11-29：Stage 3 round 2 协议
+
+项目负责人批准的 P1/P2/B1–B3 及历史协议回填见 [DECISIONS.md](DECISIONS.md)。该日志不参与阶段摘要或审查 bundle，后续重跑 Stage 2 时再合并权威标准。本轮 Coding 温度统一0.7、允许保存并重放工具前短推理；固定世界描述和首次重复观测提示提前明确。Stage 5 hinted 使用 task.hint，Stage 3 两档不额外提示。
+
+报告提交率的分母为全部计划试次，分子为实际得到最终 hidden judge 的试次；提交后解决率分母为已提交试次，零提交记 null。完整报告之外的缺失/环境/预算中断单列；不将未提交伪造为 hidden 错误。Gate 不变；smoke 不参与正式分母。分类为完整向量匹配的错路等价类、resolved team_rule 或 other，不作心理归因。

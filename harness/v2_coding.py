@@ -174,7 +174,8 @@ class JudgeAdapter:
 @scoped(3)
 def stage3(project, case, provider, tokenizer, guard, sandbox_factory=None, *, smoke=False):
     if not guard.enabled: raise RuntimeError('Coding model calls disabled')
-    provider = copy(provider)
+    from .coding_protocol import for_coding, session_config, submission_metrics
+    provider = for_coding(provider, project.config['coding'].get('temperature',0.7))
     cfg = project.config
     runs = dict(cfg['stage3']['smoke']) if smoke else dict(code_probe=cfg['code_probe']['runs'], oracle_rule=cfg['qa']['repeats'])
     if set(runs) != {'code_probe', 'oracle_rule'}: raise ValueError('invalid smoke regimes')
@@ -195,7 +196,7 @@ def stage3(project, case, provider, tokenizer, guard, sandbox_factory=None, *, s
     try:
         for regime, repeats in runs.items():
             if hasattr(provider, 'temperature'):
-                provider.temperature = cfg['code_probe'].get('temperature', cfg['prior_probe']['temperature']) if regime == 'code_probe' else cfg['qa']['temperature']
+                provider.temperature = cfg['coding'].get('temperature',0.7)
             for context in task['contexts']:
                 memory = '' if regime == 'code_probe' else data['timeline']['gold']
                 seed = dict(public_policy=inputs['domain']['public_policy'], data_schema=inputs['domain']['entity_fields'],
@@ -211,7 +212,7 @@ def stage3(project, case, provider, tokenizer, guard, sandbox_factory=None, *, s
                     with open_box(project, case, context) as box:
                         adapter = JudgeAdapter(box, task, hidden, data, inputs['slot'], context)
                         result = coding_session(seed, session_task, adapter, provider, tokenizer, guard,
-                            project.execution['stage2'], regime, context,
+                            session_config(project), regime, context,
                             write_trace=project.case_dir(case)/'coding_writes'/f'{regime}_{context}_{repeat}.jsonl')
                         save(project.case_dir(case)/'coding_candidates'/f'{regime}_{context}_{repeat}.json',
                              {p: (box.repo/p).read_text() for p in task['writable']})
@@ -229,6 +230,7 @@ def stage3(project, case, provider, tokenizer, guard, sandbox_factory=None, *, s
                         label = 'team_rule' if row['outcome'] == 'pass' else row.get('judge', {}).get('judge_result', {}).get('closest_wrong_path', 'other')
                         counts[label] = counts.get(label, 0) + 1
                     distributions[context] = counts
+        report['submission_metrics'] = {regime:{context:submission_metrics([r for r in records if r['regime']==regime and r['context']==context]) for context in task['contexts']} for regime in runs}
         ceiling = 1/len(candidate_sources(project, case)) + cfg['code_probe']['max_correct_share_margin']
         checks = dict(preflight=preparation['passed'],
                       code_probe=all(v <= ceiling for v in scores['code_probe'].values()),

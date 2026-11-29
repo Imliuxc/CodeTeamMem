@@ -111,6 +111,8 @@ def qa_trial(project,case,context,memory,provider,tokenizer,guard):
 
 
 def coding_trial(project,case,context,memory,condition,provider,tokenizer,guard,output,sandbox_factory):
+    from .coding_protocol import for_coding, session_config
+    provider=for_coding(provider,project.config['coding'].get('temperature',0.7))
     data,inputs=project.compiled[case],project.inputs[case]
     task=read(project.case_dir(case)/'coding_task.json'); hidden=read(project.case_dir(case)/'hidden_tests.json')
     seed=dict(public_policy=inputs['domain']['public_policy'],data_schema=inputs['domain']['entity_fields'],qa={'anchor_contexts':{'measurement':memory}})
@@ -120,7 +122,7 @@ def coding_trial(project,case,context,memory,condition,provider,tokenizer,guard,
     before=guard.spent
     with (sandbox_factory or coding.workspace)(project,case,context) as box:
         judge=coding.JudgeAdapter(box,task,hidden,data,inputs['slot'],context)
-        result=coding.coding_session(seed,session_task,judge,provider,tokenizer,guard,project.execution['stage2'],'measurement',context,write_trace=output/'writes.jsonl')
+        result=coding.coding_session(seed,session_task,judge,provider,tokenizer,guard,session_config(project),'measurement',context,write_trace=output/'writes.jsonl')
         save(output/'candidate.json',{p:(box.repo/p).read_text() for p in task['writable']})
     judged=result.get('judge',{}).get('judge_result',{})
     return dict(result,per_point=judged.get('per_point',{p:False for p in data['contexts'][context]['tested_points']}),
@@ -170,6 +172,8 @@ def summarize(project,records,systems):
         rng=random.Random(cfg['seed']); case_rates=[mean([r['coding_natural']['outcome']=='pass' for r in rows if r['case']==case]) for case in cases]
         samples=sorted(mean(rng.choices(case_rates,k=len(cases))) for _ in range(n))
         report=dict(rates=rates,denominator=len(rows),attribution={k:v/sum(shares.values()) for k,v in sorted(shares.items())},per_point=per_point,ci95_by_case={'coding_natural':[samples[int(.025*(n-1))],samples[int(.975*(n-1))]]},bootstrap=dict(cfg))
+        from .coding_protocol import submission_metrics
+        report['submission_metrics']={c:{case:submission_metrics([r[c] for r in rows if r['case']==case]) for case in cases} for c in conditions if c.startswith('coding_')}
         measured=[r['qa_direct'].get('metrics') for r in rows]
         if all(measured):
             denom=sum(m['instance_denominator'] for m in measured)

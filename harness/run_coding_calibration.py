@@ -162,6 +162,9 @@ def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor,
               'examples':[{'tool':'read','arguments':{'path':'src/example.py'}},
                           {'tool':'write','arguments':{'path':'src/example.py','content':'value = 1\n'}},
                           {'tool':'test_base','arguments':{}},{'tool':'finish','arguments':{}}]}
+    limit = cfg.get('reasoning_char_limit', 400)
+    if type(limit) is not int or limit < 0: raise ValueError('invalid reasoning character limit')
+    header['workflow'] += f' 每轮工具调用前可先输出简短推理或计划，最多{limit}个中文字符。'
     if type(cfg['max_turns']) is not int or cfg['max_turns']<1: raise ValueError('positive turn cap required')
     if guard.total_tokens>cfg.get('trial_token_limit',TRIAL_TOKEN_LIMIT):guard=guard.scope(cfg.get('trial_token_limit',TRIAL_TOKEN_LIMIT))
     initial_state=semantic_state(sandbox.repo,task['writable_paths'])
@@ -192,7 +195,7 @@ def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor,
                     **{k:v for k,v in row.items() if k not in ('turn',)})
             raise
         row = {'turn':turn,'prompt':prompt,'raw_answer':raw,'usage_tokens':measured['usage_tokens']}
-        for key in ('input_tokens','output_tokens','cached_input_tokens','provider_usage','response_id','response_status','tool_call_id','provider_output','protocol_error'):
+        for key in ('input_tokens','output_tokens','cached_input_tokens','provider_usage','response_id','response_status','tool_call_id','provider_output','protocol_error','reasoning_text'):
             if key in measured: row[key]=measured[key]
         log.append(row)
         try:
@@ -204,7 +207,7 @@ def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor,
                 finish_warned=True
                 feedback={'notice':'No semantic change from the initial baseline. Modify the implementation if required, or submit finish again with an optional reason explaining why no change is needed. The hidden judge still decides correctness.', 'progress':{'remaining_turns':cfg['max_turns']-turn,'remaining_tokens':guard.total_tokens-guard.spent}}
                 row['tool_result']=feedback
-                history.append({'action':action,'result':feedback,'call_id':measured.get('tool_call_id') or f'offline_call_{turn}'})
+                history.append({'action':action,'result':feedback,'reasoning_text':measured.get('reasoning_text',''),'call_id':measured.get('tool_call_id') or f'offline_call_{turn}'})
                 continue
             if name == 'finish':
                 imports=task.get('smoke_imports',[])
@@ -263,7 +266,7 @@ def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor,
                 import hashlib
                 discovery=(source,feedback['page'],hashlib.sha256(feedback['content'].encode()).hexdigest())
             row['tool_result'] = feedback
-            history.append({'action':action,'result':feedback,'call_id':measured.get('tool_call_id') or f'offline_call_{turn}'})
+            history.append({'action':action,'result':feedback,'reasoning_text':measured.get('reasoning_text',''),'call_id':measured.get('tool_call_id') or f'offline_call_{turn}'})
         except (ValueError,TypeError,KeyError,IndexError,OSError) as exc:
             row['error'] = type(exc).__name__
             return {'outcome':'parse_error','turns':turn,'log':log,'reason':'invalid tool action'}
@@ -272,6 +275,8 @@ def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor,
             row['progress']=progress.observe(semantic_state(repo,task['writable_paths']),passed,discovery,error_key=(name,discovery if discovery is not None else source,semantic_state(repo,task['writable_paths']),tuple(passed)),valid_edit=(name=='write' and all_valid_python(repo,task['writable_paths'])),is_error=(name=='test_base' and output['returncode']!=0))
             feedback['progress']=dict(row['progress'],remaining_turns=cfg['max_turns']-turn,remaining_tokens=guard.total_tokens-guard.spent,remaining_exploration=None if progress.exploration_limit is None else max(0,progress.exploration_limit-progress.exploration_used),remaining_stall=max(0,progress.stall_limit-progress.stalled))
             if discovery is not None:feedback['repeated_observation']=known_discovery
+            if known_discovery:
+                feedback['notice']='世界状态未变化；请开始实现、运行公开测试或提交'
             if row['progress']['no_edit_warning']:feedback['no_edit_notice']='No valid semantic code edit for '+str(progress.no_edit)+' turns. Implement a required change or explicitly submit your no-change rationale; public base tests alone do not establish completion.'
             if name=='write':
                 feedback.update(semantic_changed=output['semantic_changed'],repeated_identical_write=output['repeated_identical_write'],written_path=args['path'],written_content_preview=args['content'][:512])
