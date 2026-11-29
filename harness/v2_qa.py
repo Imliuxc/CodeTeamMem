@@ -1,3 +1,4 @@
+from .stage_binding import scoped, config_for, qa_identity
 """Compiled V2 design validation; raw answers are the scoring authority."""
 import copy
 import itertools
@@ -90,6 +91,7 @@ def reasoning_char_limit(config):
         config.get('qa', {}).get('reasoning_char_limit', DEFAULT_REASONING_CHAR_LIMIT))
 
 
+@scoped(2)
 def items(project, case):
     data, inputs, cfg = project.compiled[case], project.inputs[case], project.config
     reasoning_limit = reasoning_char_limit(cfg)
@@ -211,6 +213,7 @@ def diagnostics(rows):
                 batch_exact=counts['pass']/len(rows) if rows else None, batch_denominator=len(rows), per_memory_point=points)
 
 
+@scoped(2)
 def summarize(project, case, records):
     expected_items = list(items(project, case))
     if len(records) != len(expected_items): raise ValueError('incomplete QA evidence')
@@ -304,17 +307,19 @@ def summarize(project, case, records):
                 gate=dict(passed=False,failed_checks=failed+['codex_design_review']),passed=False)
 
 
+@scoped(2)
 def recompute(project, case, report):
     """Recompute a Stage 2 report from immutable raw answers without QA calls."""
     if report.get('case')!=case or report.get('stage')!=2 or report.get('complete') is not True:
         raise ValueError('incomplete/wrong V2 QA report')
-    if report.get('inputs') != digest(dict(compiled=project.compiled[case], config=project.config)):
+    if report.get('inputs') != qa_identity(project, case):
         raise ValueError('V2 QA inputs changed')
     updated = copy.deepcopy(report)
     updated.update(summarize(project, case, report['records']))
     return updated
 
 
+@scoped(2)
 def replay(project, case, report):
     updated = recompute(project, case, report)
     result = summarize(project,case,report['records'])
@@ -323,12 +328,13 @@ def replay(project, case, report):
     return result
 
 
+@scoped(2)
 def calibrate(project, case, provider, tokenizer, guard, *, output=None, persist_gate_evidence=True):
     if not persist_gate_evidence and output is None:
         raise ValueError('comparison requires explicit diagnostics output')
     output = output or project.case_dir(case)/'stage2_report.json'
     report = dict(case=case,stage=2,complete=False,passed=False,records=[],
-                  inputs=digest(dict(compiled=project.compiled[case],config=project.config)),provider_model=getattr(provider,'model',None))
+                  inputs=qa_identity(project, case),provider_model=getattr(provider,'model',None))
     cfg = project.execution['stage1']
     provider = copy.copy(provider)
     temperature_before = getattr(provider,'temperature',None)
@@ -366,6 +372,7 @@ def calibrate(project, case, provider, tokenizer, guard, *, output=None, persist
             save(project.case_dir(case)/'stage2_qa.json',report)
 
 
+@scoped(2)
 def review(project, *, reviewer=None, early=False):
     project.assert_inputs()
     files = {}
@@ -377,7 +384,7 @@ def review(project, *, reviewer=None, early=False):
         source = project.out/('early_review_inputs' if early else 'stage2_inputs')/case
         source.mkdir(parents=True,exist_ok=True)
         for name in ('slot','domain','issue','recipe','config'):
-            value = dict(project.inputs[case][name])
+            value = config_for(project.config, 2) if name == 'config' else dict(project.inputs[case][name])
             value.pop('_kernel_path',None)
             save(source/(name+'.json'),value)
             files[f'inputs/{case}/{name}.json'] = source/(name+'.json')
@@ -386,11 +393,15 @@ def review(project, *, reviewer=None, early=False):
     files['project.yaml'] = project.path
     files['harness/v2_qa.py'] = Path(__file__)
     files['harness/stage1_design_review.py'] = Path(design.__file__)
-    for name in (('DESIGN_V2.md',) if early else ('DESIGN_V2.md','DESIGN_V2_EXAMPLE.md')):
+    for name in ('SPEC.md', 'DESIGN_V2.md', 'harness/V2_NOTES.md'):
         files['standards/'+name] = design.ROOT/name
     for name,path in files.items():
         if path.is_symlink() or any(p.startswith('.env') for p in path.parts) or path.suffix in ('.key','.pem','.p12') or path.name in ('auth.json','credentials.json'):
             raise ValueError('unexpected private file: '+name)
+    if hasattr(project, 'bindings'):
+        stamp = project.out/'stage2_binding.json'
+        save(stamp, project.bindings[2])
+        files['binding/stage2.json'] = stamp
     binding = {name:design.file_hash(path) for name,path in files.items()}
     base = project.out/('early_reviews' if early else 'stage2_reviews')/digest(binding)
     bundle, attempt = base/'bundle', base/'attempt'
@@ -405,7 +416,7 @@ def review(project, *, reviewer=None, early=False):
             dest=bundle/name; dest.parent.mkdir(parents=True,exist_ok=True); shutil.copyfile(src,dest)
         paths = {name:design.file_hash(bundle/name) for name in files}
         save(bundle/'manifest.json',paths)
-        text = design.INSTRUCTIONS + '\n本项目为 V2 Stage 2。compiled 含 timeline/skeleton/contexts/instances/wrong_paths；QA 为 validation 批次、配置重复数和全部情境。按 DESIGN_V2_EXAMPLE 第4节审查，不要求未执行的 Docker 或历史生成结果。'
+        text = design.INSTRUCTIONS + '\n本项目为 V2 Stage 2。compiled 含 timeline/skeleton/contexts/instances/wrong_paths；QA 为 validation 批次、配置重复数和全部情境。按 standards 中的 SPEC.md、DESIGN_V2.md 和 harness/V2_NOTES.md 审查，不要求未执行的 Docker 或历史生成结果。'
         if early:
             text = design.INSTRUCTIONS.split('先看 manifest.json')[0] + design.INSTRUCTIONS[design.INSTRUCTIONS.index('每题五项'): ] + '\n这是 Stage 1 编译后的早期审查；仅依据 compiled 和输入快照、公开底座审查同样五项。没有 QA 记录，不要求 QA 或 Docker 实测；不得因缺少这些后续证据判 unknown。列出每项全部问题。'
         opinions=(reviewer or design.invoke_cli)(bundle,attempt,text,design.schema(project.compiled, paths))

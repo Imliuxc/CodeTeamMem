@@ -1,3 +1,5 @@
+from collections.abc import Mapping
+from .stage_binding import scoped
 """V2 rendered history admission; only fixed reference regimes enter the gate."""
 import difflib
 import json
@@ -175,7 +177,7 @@ def summarize(project,case,public,sources,records):
         threshold=cfg['verify']['single_role_max'] if negative else cfg['verify']['full_history_min']
         if name=='no_memory':
             setting=cfg['verify']['no_memory_max']
-            threshold=(1/math.prod(len(a['values']) for a in project.inputs[case]['slot']['attributes'].values())+setting['margin']) if isinstance(setting,dict) else setting
+            threshold=(1/math.prod(len(a['values']) for a in project.inputs[case]['slot']['attributes'].values())+setting['margin']) if isinstance(setting, Mapping) else setting
         # Parse errors count as failures, but cannot establish a negative control.
         passed=(rate+outcomes.count('parse_error')/len(outcomes)<=threshold if negative else rate>=threshold)
         row=dict(metrics=diagnostics(diagnostic_groups[name]),name=name,expect='low' if negative else 'high',accuracy=rate,threshold=threshold,passed=passed,denominator=len(outcomes),parse_errors=outcomes.count('parse_error'))
@@ -215,6 +217,7 @@ def verify_case(project,case,public,sources,verifier,tokenizer,guard):
         save(project.case_dir(case)/'verification.json',report)
 
 
+@scoped(4)
 def stage4(project,generator,verifier,tokenizer,guard):
     from .v2_project import case_guards
     guards = case_guards(project, 4, guard)

@@ -58,6 +58,20 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
             if not all(r['passed'] for r in results.values()):
                 raise ValueError('V2 Docker self-check failed; see preflight.json')
             return results
+        if action == 'smoke' and stage == 3:
+            from copy import copy
+            from .v2_project import stage_budget
+            if type(budget) is not int or budget < 1: raise ValueError('smoke requires positive budget')
+            def no_review(*args): raise ValueError('Stage 2 evidence changed')
+            if not all(r['passed'] for r in v2_qa.review(project, reviewer=no_review)['cases'].values()):
+                raise ValueError('Stage 2 admission failed')
+            if provider is None:
+                models = project.require_models()
+                provider = OpenAIChatProvider.from_env(enabled=True, model=models['verifier'], temperature=project.config['qa']['temperature'])
+            diagnostic = copy(project)
+            diagnostic.case_dir = lambda c: project.out/'smoke_runs'/run_id/c
+            guard = BudgetGuard(stage_budget(project.config, 3, budget)[0], enabled=True)
+            return {c: v2_coding.stage3(diagnostic, c, provider, tokenizer, guard, sandbox_factory, smoke=True) for c in cases}
         if action == 'smoke':
             if stage != 2 or type(budget) is not int or budget < 1:
                 raise ValueError('smoke requires --stage 2 and positive --budget')
@@ -110,6 +124,9 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
         if stage == 3:
             def no_new_review(*args):
                 raise ValueError('Stage 2 evidence changed; repeat QA and design review')
+            early = v2_qa.review(project, reviewer=no_new_review, early=True)
+            if not all(r['passed'] for r in early['cases'].values()):
+                raise ValueError('Early Stage 2 review does not pass')
             decision = v2_qa.review(project, reviewer=no_new_review)
             if not all(r['passed'] for r in decision['cases'].values()):
                 raise ValueError('Stage 2 admission evidence does not pass')
@@ -130,7 +147,8 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
                         elif len(cases) != 1:
                             raise ValueError('multi-case Stage 2 replay requires an artifact directory')
                         source_report = read(source)
-                        report = v2_qa.recompute(project, case, source_report)
+                        from .stage_carryover import carry_qa
+                        report = carry_qa(project, case, source, source_report)
                         report['replay_source'] = dict(
                             path=str(source), records=digest(source_report['records']))
                         save(project.case_dir(case)/'stage2_qa.json', report)
@@ -172,10 +190,10 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
 
 def _stage3_evidence(project):
     """Bind successful construction reports and candidate traces before rendering."""
-    return {case: {p:h for p,h in tree(project.case_dir(case)).items()
+    return dict(binding=project.bindings[3]['digest'], cases={case: {p:h for p,h in tree(project.case_dir(case)).items()
                    if p in ('stage3_report.json', 'preflight.json', 'coding_task.json', 'hidden_tests.json')
                    or p.startswith(('coding_writes/', 'coding_candidates/'))}
-            for case in project.spec['cases']}
+            for case in project.spec['cases']})
 
 
 def _later_stages(project, factory, action, stage, provider, tokenizer, budget, approval,

@@ -1,3 +1,4 @@
+from .stage_binding import scoped
 """V2 Coding admission, with comparisons confined to the host controller."""
 import contextlib
 from copy import deepcopy, copy
@@ -170,11 +171,13 @@ class JudgeAdapter:
                     passed_tests=[], failed_tests=result['failed_ids'], judge_result=result)
 
 
-def stage3(project, case, provider, tokenizer, guard, sandbox_factory=None):
+@scoped(3)
+def stage3(project, case, provider, tokenizer, guard, sandbox_factory=None, *, smoke=False):
     if not guard.enabled: raise RuntimeError('Coding model calls disabled')
     provider = copy(provider)
     cfg = project.config
-    runs = dict(code_probe=cfg['code_probe']['runs'], oracle_rule=cfg['qa']['repeats'])
+    runs = dict(cfg['stage3']['smoke']) if smoke else dict(code_probe=cfg['code_probe']['runs'], oracle_rule=cfg['qa']['repeats'])
+    if set(runs) != {'code_probe', 'oracle_rule'}: raise ValueError('invalid smoke regimes')
     if any(type(n) is not int or n < 1 for n in runs.values()): raise ValueError('Coding runs must be positive')
     if not 0 <= cfg['coding']['oracle_rule_min'] <= 1: raise ValueError('invalid coding threshold')
     if not 0 <= cfg['code_probe']['max_correct_share_margin'] <= 1: raise ValueError('invalid code probe margin')
@@ -230,8 +233,11 @@ def stage3(project, case, provider, tokenizer, guard, sandbox_factory=None):
         checks = dict(preflight=preparation['passed'],
                       code_probe=all(v <= ceiling for v in scores['code_probe'].values()),
                       oracle_rule=all(v >= cfg['coding']['oracle_rule_min'] for v in scores['oracle_rule'].values()))
-        report.update(complete=True, passed=all(checks.values()), gate={'passed': all(checks.values()), 'failed_checks': [k for k, v in checks.items() if not v]}, checks=checks,
+        report.update(diagnostic_only=smoke, complete=True, passed=all(checks.values()), gate={'passed': all(checks.values()), 'failed_checks': [k for k, v in checks.items() if not v]}, checks=checks,
                       scores=scores, code_probe_distribution=distributions, code_probe_ceiling=ceiling)
+        if smoke:
+            report.pop('gate', None)
+            report['passed'] = None
         return report
     except Exception as exc:
         from .budget_guard import BudgetExceeded

@@ -14,6 +14,15 @@ Claude is the **project lead** of CodeTeamMem. The end goal is a publishable pap
 
 ## How you work: orchestrator, not implementer
 
+When reporting results or explaining a problem's cause to the user, always include a concrete example (a specific order/instance, its fields, expected vs actual answer, and why) so the user can follow the reasoning. Reply in Chinese. Git commit messages are written in Chinese (keep the required Co-Authored-By trailer). Whenever you dispatch or report a Codex job, name it AND state in one plain sentence what it does and why (never refer to a job only by its id such as "stage3b"); when reporting, say what it found and what changed.
+
+Codex job hygiene: run dispatches from the repo root (`-C "$PWD"`), write the brief's report to `reports/codex_jobs/<job>.md` and the log to `reports/codex_jobs/<job>.log`, append the real exit code (`echo "exit=$?" >> log`). Do not hard-kill long jobs on wall time; instead run a background watchdog that only notifies when the job finishes or when the log shows no real progress (reconnect lines don't count) for 30 minutes. The watchdog must test only the LAST line of the log for `exit=` (job logs can echo other logs containing `exit=` lines). Every brief says: never wait for input (stop and report decisions), never commit while the offline suite fails.
+
+Codex model allocation (choose per task difficulty; the CLI default is `gpt-6-astra`, so pass `-m` explicitly):
+- `-m gpt-6-astra` only for hard work: designing/implementing new multi-module features, diagnosing subtle failures, cross-cutting refactors, real pipeline runs that may need debugging.
+- `-m gpt-5.6-sol` for everything else: read-only status/inventory checks, committing already-reviewed changes, doc edits, running a well-defined command and reporting, small scoped fixes with clear acceptance tests.
+- If a sol job reports it is out of its depth, re-dispatch that part to astra.
+
 As lead, Claude acts as dispatcher, decision-maker and manager. Delegate all hands-on work to the Codex CLI: writing or modifying code, running tests, Docker or factory runs, bulk file reading, debugging and report generation. Claude's job is to:
 - break the task down and write precise briefs for Codex: goal, files in scope, constraints from "Invariants" below, and acceptance criteria;
 - review Codex's inputs and outputs (`git diff`, test output, `-o` final message) and decide whether to accept, re-brief or roll back;

@@ -159,3 +159,28 @@ Stage 2 参照档 `oracle_rule` 与 `full_facts` 使用 `stage2.reference_repeat
 - 公开样例不得复用团队决策常量或该 slot 的非默认数值候选。clawback 接口样例的 `created_week=9` 改为中性 `3`；public-text scan 在原全部公开 surface 分母上，对 repo_base 源码和 tests_base 额外扫描 `team_decision_constants` 的数值以及非 public-default 数值候选（本 slot 为 600/500/200/100）。ASCII/数字按整词匹配；扫描命中是事实，“可被利用作答”仍需审查判断。
 - slot premise 是 premise 文案唯一来源：`gold.key_premise` 和 skeleton premise 事件均逐字使用 `premises.<id>.text`。静态检查 `premise_text_single_source` 的分母为 timeline 中被 memory point 引用的 premise 及 recipe 生成的全部 premise 事件；gold 或任一事件不等于 slot text 即失败。clawback 不再保留单独 `history_text`。
 - 早审和后审共用严格 schema：每条 finding 须有 `severity`。blocking 只能是公开/QA 泄漏使无记忆可作答，或预期答案有歧义/错误；其余为 advisory。检查 status 必须与是否存在 blocking 一致，仅 advisory 时 Gate 通过。decision 和 Stage 2 report 分别保留全部、blocking 与 advisory findings；路径必须是 manifest 单一精确 source，locator 非空，不放宽证据验证。
+
+
+## 2026-11-29：按阶段绑定证据（项目负责人决策，待实现）
+
+证据不再以一个全局 fingerprint 判定有效性。目录仍可位于当前版本根下，但每个阶段必须记录并验证自己的输入摘要链；某输入改变，只使读取它的阶段及后续阶段失效。以下是已批准的设计要求，不代表当前运行代码已完成改造。
+
+- Stage 1：domain/slot/kernel/issue/recipe/project 输入、compiler 代码及编译器实际读取的 construction 字段。
+- Stage 2：Stage 1 摘要，加 QA 实际读取的 qa、stage2、verify、prior_probe、discrimination、models、neutrality 等字段，以及 v2_qa 和审查指令/schema。
+- Stage 3：Stage 2 摘要，加 coding、stage3、code_probe 等实际读取字段、repo_base、v2_coding、coding_sandbox、judge_proxy、coding protocol 和 execution 配置。
+- Stage 4：Stage 3 摘要，加实际使用的 render/history/verify/review 字段和 v2_history 及其依赖。
+- Stage 5：Stage 4 摘要，加实际使用的 measurement/budgets 字段、v2_exam、adapters 及其依赖。
+
+字段清单必须从读取点导出：采用记录访问的 helper，或显式声明清单并用测试拒绝未声明读取。共享字段在哪一阶段首次读取就从该阶段开始绑定，不能仅按配置节名称分配。例如 compiler 已读取 history.max_memory_points_per_event；该字段属于 Stage 1，而非仅 Stage 4。源码依赖同理。预算必须按实际阶段字段绑定，不能让 Stage 5 预算变化无端使 Stage 2 失效。
+
+验收必须包括：stage3-only 键变化保留 Stage 2；qa 键变化使 Stage 2/3 失效；摘要、原始记录、缓存报告或文件被篡改时拒绝。缺失摘要/来源不视为通过；旧记录不得原地补写。Stage 3 smoke 每情境 code_probe、oracle_rule 各一次，仅作诊断，不产生 Gate 证据。
+
+cfd6d080… 的迁移必须重放原始 QA 和原始审查报告，不调用新 QA/review 模型。2026-11-29 迁移前检查发现，后审直接引用的 DESIGN_V2_EXAMPLE.md §5.6/§7 已从“第10轮结果待补”更新为第10–13轮结果及 Gate 2 通过总结；当前 review() 要求整个 manifest 与当前输入逐文件相同。不能仅重写 manifest 哈希就声称旧意见已经审查新材料。本次在迁移前停止，未签发新绑定准入记录；旧 Gate 2 保持历史证据身份。分阶段摘要、读取约束测试、Stage 3 smoke 代码尚未实现。证据见 reports/codex_jobs/stage3_binding_audit_20261129.json 与对应报告；DESIGN_V2_EXAMPLE.md 未修改。
+
+## 2026-11-29 续办：分阶段绑定与独立重审
+
+本节替代上次停点中的“旧审查无模型迁移”要求：只携带 Stage 1 和原始 QA；早审、后审均重新调用 Codex。旧 verdict 不迁移。两种 bundle 排除 README.md 与 DESIGN_V2_EXAMPLE.md；审查标准固定为 SPEC.md、DESIGN_V2.md、harness/V2_NOTES.md，它们从 Stage 2 起绑定。
+
+实现以 stage_binding.SECTIONS/FILES 为声明：Stage 1 绑定 seed/instances/alternatives/team/difficulty/invalidation/neutrality/history.max_memory_points_per_event、全部 compiler、领域/配方/公开底座及共用输入工具；Stage 2 新增 qa/stage2/verify/prior_probe/discrimination/models、stage2 预算、QA/provider/parser/reviewer 与三份标准；Stage 3 新增 coding/stage3/code_probe、stage3 预算、sandbox/judge/coding protocol/session/limits 与 execution；Stage 4 新增 render/history/review、stage4 预算及历史生成依赖；Stage 5 新增 measurement、stage5 预算及 exam/adapters。每级摘要包含前级摘要、声明配置、文件哈希。配置 view 拒绝未声明读取，不能用 get 默认值绕过。目录 fingerprint 仍作为隔离命名空间，不代表所有阶段一起失效。
+
+迁移分母为源 bundle 的全部 288 条 QA；逐条验证原始 item/prompt/outcome、重放全部指标，核对编译产物与 Stage 2 配置投影一致。缺失、篡改、来源不唯一或不一致均拒绝；不补抽，不改原记录。新 Gate 2 = 重放 QA Gate + 新早审 + 新后审，blocking/advisory 标准不变。Stage 3 smoke 每情境 code_probe/oracle_rule 各一次，全部结果在独立 smoke_runs，只作诊断、永不作为 Gate 证据。完整 Stage 3 分母仍由正式配置确定，wrong path 仅完整输出向量匹配才分类，其余 other；这是行为诊断，不是心理归因。

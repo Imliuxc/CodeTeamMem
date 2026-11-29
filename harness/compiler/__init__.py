@@ -92,6 +92,8 @@ def validate_inputs(project, domain, recipe, slot, config):
 
 
 def compile_design(project, domain, recipe, slot, config, issue):
+    from ..stage_binding import ConfigView, declarations
+    config = ConfigView(config, declarations(1))
     validate_inputs(project, domain, recipe, slot, config)
     line = model.timeline(recipe, slot)
     ctx = model.contexts(recipe, slot, line)
@@ -191,6 +193,8 @@ def fingerprint(project_path, construction=None, root=ROOT):
     for path in (root / 'harness/memory_adapters').glob('*.py'):
         files['harness/memory_adapters/' + path.name] = path
     files['execution.yaml'] = root / 'harness/config.yaml'
+    for name in ('SPEC.md', 'DESIGN_V2.md', 'harness/V2_NOTES.md'):
+        files['standards/' + name] = root / name
     for path in Path(__file__).parent.rglob('*'):
         if path.is_file() and '__pycache__' not in path.parts:
             files['compiler/' + path.relative_to(Path(__file__).parent).as_posix()] = path

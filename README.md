@@ -361,3 +361,26 @@ SPEC 要求 E2/E3 公开写出明确的常规默认回退；因此 C1 的公开�
 ## Round 13（2026-11-27 项目负责人已决定）
 
 公开 repo_base/tests_base 样例使用中性值，clawback 的 `created_week` 样例由 9 改为 3。泄漏扫描在全部公开 surface 基础上，额外检查 repo_base 源码与测试中的团队决策常量数值以及非公开默认数值候选；clawback 的负例为 9/600/500/200/100。premise 文案以 slot `premises.<id>.text` 为唯一来源，history premise、`gold.key_premise` 和 Oracle timeline gold 必须一致；静态检查不一致即失败。早审/后审 finding 必须标记 blocking 或 advisory；blocking 仅限无记忆可作答的公开/QA 泄漏，或使预期答案有歧义/错误的缺陷。只有 blocking 阻断 Gate，advisory 仍完整记录到 decision 和 Stage 2 report。详细分母、边界及事实/推断区分见 `harness/V2_NOTES.md` Round 13。
+
+
+## 2026-11-29：分阶段证据绑定决策与迁移停止
+
+项目负责人已决定采用 Stage 1→5 摘要链；输入变化仅使读取阶段及后续阶段失效，实际字段读取必须可审计并有未声明读取测试。完整要求见 DESIGN_V2.md 与 harness/V2_NOTES.md 的同日条目。当前仅记录决策，运行代码尚未实现，不能把旧全局指纹行为描述成已修复。
+
+迁移审计数据源为 cfd6d080… 的完整早审/后审 manifest、原始报告和 QA records，逐文件检查哈希、报告结构与 decision 绑定，QA 以原记录严格重放；缺失或不一致不作为通过。后审引用的示例文档已更新，尚无针对新材料的有效重绑定，本次按用户要求停止，不新调用模型、不产生新 Gate 2/3 结论。审计报告：reports/codex_jobs/stage3_binding_audit_20261129.json。旧证据未改写，阶段分布与试次指标未运行时均记“未执行”，不填零成功率。
+
+## 2026-11-29 续办：分阶段绑定与独立重审
+
+本节替代上次停点中的“旧审查无模型迁移”要求：只携带 Stage 1 和原始 QA；早审、后审均重新调用 Codex。旧 verdict 不迁移。两种 bundle 排除 README.md 与 DESIGN_V2_EXAMPLE.md；审查标准固定为 SPEC.md、DESIGN_V2.md、harness/V2_NOTES.md，它们从 Stage 2 起绑定。
+
+实现以 stage_binding.SECTIONS/FILES 为声明：Stage 1 绑定 seed/instances/alternatives/team/difficulty/invalidation/neutrality/history.max_memory_points_per_event、全部 compiler、领域/配方/公开底座及共用输入工具；Stage 2 新增 qa/stage2/verify/prior_probe/discrimination/models、stage2 预算、QA/provider/parser/reviewer 与三份标准；Stage 3 新增 coding/stage3/code_probe、stage3 预算、sandbox/judge/coding protocol/session/limits 与 execution；Stage 4 新增 render/history/review、stage4 预算及历史生成依赖；Stage 5 新增 measurement、stage5 预算及 exam/adapters。每级摘要包含前级摘要、声明配置、文件哈希。配置 view 拒绝未声明读取，不能用 get 默认值绕过。目录 fingerprint 仍作为隔离命名空间，不代表所有阶段一起失效。
+
+迁移分母为源 bundle 的全部 288 条 QA；逐条验证原始 item/prompt/outcome、重放全部指标，核对编译产物与 Stage 2 配置投影一致。缺失、篡改、来源不唯一或不一致均拒绝；不补抽，不改原记录。新 Gate 2 = 重放 QA Gate + 新早审 + 新后审，blocking/advisory 标准不变。Stage 3 smoke 每情境 code_probe/oracle_rule 各一次，全部结果在独立 smoke_runs，只作诊断、永不作为 Gate 证据。完整 Stage 3 分母仍由正式配置确定，wrong path 仅完整输出向量匹配才分类，其余 other；这是行为诊断，不是心理归因。
+
+### 2026-11-29 分阶段绑定续办：新 Gate 2
+
+新运行 `e4248cb8292071cc4780c1e4796781fa9dfac3369f040f3a1a19a39fd9f74bbc` 已通过 Gate 2。来源为 `cfd6d080…` 的全部288条原始QA；旧目录全文件哈希未变，QA新调用0。分母：prior 120次/1020笔，五个single_role各24次/204笔，full_facts和oracle_rule各24次/204笔；严格格式错误整批计错。prior正确226/1020、full_facts194/204、oracle_rule203/204；QA failed_checks为空。早审0 blocking/11 advisory、后审0 blocking/12 advisory（包括支持性证据，不等于23项缺陷）；两次新Codex调用分别340482和391315 token，合计731797/1500000。没有迁移旧review verdict，也没有把重放当成新增模型样本。
+
+例：早审指出k08可引用的11笔订单全部晚于事件周次，这是历史可信度风险，尚非渲染日志中的实测错误；两审均要求C1/C2在匹配业务条件下比较，不能将A/C1总体差异直接归因于前提失效。详细意见与原始审查记录见 `reports/codex_jobs/stage3_binding_continue_v2_20261129.json`。Stage 3结果另报，以上不代表Gate 3通过。
+
+Stage 4 配置代理回归修复后，新目录为 `b3be007136218f4a0fe4d71a466eceb1b48d4a56ae6a85aaf2d75544ced6b98c`；实测 Stage 1/2/3 digest 与上述新 Gate 2 目录完全相同，Stage 4 digest 改变。向新目录复制当前已审查的证据后，重新核对两份 review manifest、decision、原始QA及指标，未调用模型；来源目录哈希未变。该操作仅适用于摘要相同的本轮新证据，并非迁移旧版 cfd6d080 的 verdict。审计见 `reports/codex_jobs/stage3_binding_port_20261129.json`。

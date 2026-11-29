@@ -40,13 +40,13 @@ def invoke_cli(bundle, attempt, prompt, output_schema):
     save(attempt/'schema.json', output_schema)
     (attempt/'prompt.txt').write_text(prompt)
     cmd = ['codex','exec','--ephemeral','--skip-git-repo-check','--sandbox','read-only',
-           '--ignore-user-config','-C',str(bundle),'--json','--output-schema',str(attempt/'schema.json'),
+           '--ignore-user-config','-m','gpt-6-astra','-C',str(bundle),'--json','--output-schema',str(attempt/'schema.json'),
            '-o',str(attempt/'report.json'),'-']
     env = {k:v for k,v in os.environ.items() if k in
            ('PATH','HOME','LANG','LC_ALL','TMPDIR','CODEX_HOME','HTTPS_PROXY','HTTP_PROXY','NO_PROXY')}
     with (attempt/'events.jsonl').open('w') as log, (attempt/'stderr.log').open('w') as err:
         result = subprocess.run(cmd, input=prompt, text=True, cwd=bundle, env=env,
-                                stdout=log, stderr=err, timeout=1200)
+                                stdout=log, stderr=err)
     if result.returncode:
         raise RuntimeError(f'Codex CLI exited {result.returncode}; see {attempt}')
     return read(attempt/'report.json')

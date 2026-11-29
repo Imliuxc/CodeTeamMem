@@ -1,3 +1,4 @@
+from .stage_binding import scoped
 """V2 formal paired measurement. Controller-side labels never reach memory adapters."""
 from collections import Counter
 from copy import deepcopy, copy
@@ -168,7 +169,7 @@ def summarize(project,records,systems):
         if type(n) is not int or n<1: raise ValueError('bootstrap n_boot must be positive')
         rng=random.Random(cfg['seed']); case_rates=[mean([r['coding_natural']['outcome']=='pass' for r in rows if r['case']==case]) for case in cases]
         samples=sorted(mean(rng.choices(case_rates,k=len(cases))) for _ in range(n))
-        report=dict(rates=rates,denominator=len(rows),attribution={k:v/sum(shares.values()) for k,v in sorted(shares.items())},per_point=per_point,ci95_by_case={'coding_natural':[samples[int(.025*(n-1))],samples[int(.975*(n-1))]]},bootstrap=cfg)
+        report=dict(rates=rates,denominator=len(rows),attribution={k:v/sum(shares.values()) for k,v in sorted(shares.items())},per_point=per_point,ci95_by_case={'coding_natural':[samples[int(.025*(n-1))],samples[int(.975*(n-1))]]},bootstrap=dict(cfg))
         measured=[r['qa_direct'].get('metrics') for r in rows]
         if all(measured):
             denom=sum(m['instance_denominator'] for m in measured)
@@ -188,6 +189,7 @@ def summarize(project,records,systems):
     return result
 
 
+@scoped(5)
 def run(project,provider,tokenizer,guard,output,adapters=None,sandbox_factory=None):
     from .v2_history import validate_lock
     validate_lock(project)

@@ -43,6 +43,12 @@ class V2Project:
             data = {p.stem: read(p) for p in base.glob('*.json')}
             data['impls'] = {p.stem: p.read_text() for p in (base/'impls').glob('*.py')}
             self.compiled[case] = data
+        from .stage_binding import chain
+        self.bindings = chain(self)
+        binding_path = self.out/'stage_bindings.json'
+        if binding_path.exists() and read(binding_path) != __import__('json').loads(__import__('json').dumps(self.bindings)):
+            raise ValueError('stage binding evidence changed')
+        if not binding_path.exists(): save(binding_path, self.bindings)
         self._compiled_files = {c: tree(self.compiled_dir(c)) for c in cases}
 
     def compiled_dir(self, case):
@@ -68,6 +74,12 @@ class V2Project:
             raise ValueError('frozen public repository changed')
 
     def assert_inputs(self):
+        from .stage_binding import chain
+        import json
+        if read(self.out/'stage_bindings.json') != json.loads(json.dumps(self.bindings)):
+            raise ValueError('stage binding evidence changed')
+        if chain(self) != self.bindings:
+            raise ValueError('stage binding inputs changed')
         if compiler.fingerprint(self.path, self.construction) != self.version or tree(self.repo) != self.files:
             raise ValueError('V2 inputs changed; compile a new version')
         if any(tree(self.compiled_dir(c)) != files for c, files in self._compiled_files.items()):

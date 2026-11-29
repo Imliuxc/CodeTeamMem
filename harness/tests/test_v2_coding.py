@@ -201,3 +201,26 @@ def test_fallback_retries_overlapping_subnets(tmp_path, monkeypatch):
     with pytest.raises(StopAfterNetwork): box.__enter__()
     assert networks[1][-2] == '10.254.240.0/28'
     assert networks[2][-2] == '10.254.240.16/28'
+
+
+def test_stage3_smoke_isolated_and_never_gate_evidence(project, monkeypatch):
+    from copy import copy
+    from benchmark4.harness import v2_neutrality
+    monkeypatch.setattr(v2_neutrality, 'check_neutrality', lambda *a: dict(passed=True, checks=[]))
+    formal = project.case_dir('clawback_01')
+    formal.mkdir(parents=True, exist_ok=True)
+    sentinel = formal/'stage3_report.json'
+    sentinel.write_text('{"existing":true}')
+    diagnostic = copy(project)
+    diagnostic.case_dir = lambda c: project.out/'smoke_runs'/'mock'/c
+    def provider(prompt, *, max_output):
+        envelope = json.loads(prompt)
+        header = json.loads(envelope['input'][0]['content'])
+        source = project.compiled['clawback_01']['impls']['reference' if header['team_record'] else 'public_default']
+        action = dict(tool='finish', arguments={}) if len(envelope['input']) > 1 else dict(tool='write', arguments=dict(path='refunds/returns.py', content=source))
+        return dict(text=json.dumps(action), usage_tokens=1)
+    result = coding.stage3(diagnostic, 'clawback_01', provider, Utf8BoundTokenizer(), BudgetGuard(1000000, enabled=True), mock_workspace, smoke=True)
+    assert len(result['records']) == 8
+    assert result['diagnostic_only'] and 'gate' not in result and result['passed'] is None
+    assert sentinel.read_text() == '{"existing":true}'
+    assert not (project.out/'stage3_admission.json').exists()
