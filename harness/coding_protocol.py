@@ -4,7 +4,7 @@ import json
 PROTOCOL = 'codeteammem.responses_tools.v1'
 
 
-def tool_schemas():
+def tool_schemas(reasoning_char_limit=400):
     text = lambda description: {'type':'string','description':description}
     specs = {
         'list': ('List repository files relative to workspace_root.', {}),
@@ -17,8 +17,11 @@ def tool_schemas():
                  {'output_id':text('Output id returned by a prior tool.'),'page':{'type':'integer','minimum':0}}),
         'finish': ('Submit the current files to the hidden judge. An unchanged baseline receives one confirmation prompt. This does not imply a passing grade.', {'reason':text('Optional explanation if no semantic change is needed.')} ),
     }
+    for properties in (spec[1] for spec in specs.values()):
+        properties['plan'] = dict(type='string', maxLength=reasoning_char_limit,
+                                  description='本步计划：要做什么、覆盖哪些分支/条件')
     return [{'type':'function','name':name,'description':description,
-             'parameters':{'type':'object','properties':properties,'required':[] if name=='finish' else list(properties),'additionalProperties':False}}
+             'parameters':{'type':'object','properties':properties,'required':['plan'] if name=='finish' else list(properties),'additionalProperties':False}}
             for name,(description,properties) in specs.items()]
 
 
@@ -32,7 +35,7 @@ def request(header, history):
                       'arguments':json.dumps(turn['action'].get('arguments',{}),ensure_ascii=False)})
         items.append({'type':'function_call_output','call_id':call_id,
                       'output':json.dumps(turn['result'],ensure_ascii=False)})
-    return {'protocol':PROTOCOL,'input':items,'tools':tool_schemas()}
+    return {'protocol':PROTOCOL,'input':items,'tools':tool_schemas(header.get('reasoning_char_limit', 400))}
 
 
 def unpack(prompt):

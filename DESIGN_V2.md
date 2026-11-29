@@ -462,3 +462,36 @@ cfd6d080… 的迁移必须重放原始 QA 和原始审查报告，不调用新 
 实现以 stage_binding.SECTIONS/FILES 为声明：Stage 1 绑定 seed/instances/alternatives/team/difficulty/invalidation/neutrality/history.max_memory_points_per_event、全部 compiler、领域/配方/公开底座及共用输入工具；Stage 2 新增 qa/stage2/verify/prior_probe/discrimination/models、stage2 预算、QA/provider/parser/reviewer 与三份标准；Stage 3 新增 coding/stage3/code_probe、stage3 预算、sandbox/judge/coding protocol/session/limits 与 execution；Stage 4 新增 render/history/review、stage4 预算及历史生成依赖；Stage 5 新增 measurement、stage5 预算及 exam/adapters。每级摘要包含前级摘要、声明配置、文件哈希。配置 view 拒绝未声明读取，不能用 get 默认值绕过。目录 fingerprint 仍作为隔离命名空间，不代表所有阶段一起失效。
 
 迁移分母为源 bundle 的全部 288 条 QA；逐条验证原始 item/prompt/outcome、重放全部指标，核对编译产物与 Stage 2 配置投影一致。缺失、篡改、来源不唯一或不一致均拒绝；不补抽，不改原记录。新 Gate 2 = 重放 QA Gate + 新早审 + 新后审，blocking/advisory 标准不变。Stage 3 smoke 每情境 code_probe/oracle_rule 各一次，全部结果在独立 smoke_runs，只作诊断、永不作为 Gate 证据。完整 Stage 3 分母仍由正式配置确定，wrong path 仅完整输出向量匹配才分类，其余 other；这是行为诊断，不是心理归因。
+
+
+## Round 14（用户批准日期 2026-11-30）
+
+本节为当前规则，覆盖下方迁入旧决策中冲突的 P1 和旧 C1 定义。日期是用户给定的决策日期，不据此改写运行时间戳。
+
+1. Coding 每个工具 schema 必须有字符串 `plan`，描述为“本步计划：要做什么、覆盖哪些分支/条件”，长度不超过 coding.reasoning_char_limit（默认400字符）。保存每步原文为 plan，随原始工具参数重放，并在看板调用详情显示；额外返回的 reasoning_text 仍原样保留，不推断隐式思维。缺失、非字符串或超长 plan 返回 protocol feedback，不执行该工具，模型可在剩余步数内纠正；所有调用照常计费，不能伪造成有效操作。最终无提交仍失败。原 P1 仅允许正文输出未解决 required tool_choice 下正文为空的问题（上一轮 smoke8+正式132均为空），本轮明确改为参数契约。
+2. C1 仅测补贴前提失效：world={subsidy_active:false, carrier_bills:true}。basis=paid 是 public_fallback，不算 MP1 恢复；tested_points=MP2、MP4、MP5；MP3/on_stop 在承运商收费时不可测，停收只在 C2 测试。仍保留等号、新老单和超门槛费用的团队约定。wrong paths、各实例集、逐属性可辨识性与答案空间均重新编译；保留 team_rule_ignore_premise、over_reaction 和旧版本的适用行为等价类门槛，不删失败或降低门槛。手算：paid=10000、store_list=12000、created_week=9 => clawback=600；paid=12000、store_list=9000、created_week=8 => clawback=200；两例 refund_goods=paid，frozen 不影响 C1。
+3. 历史实体引用分母为全部 skeleton may_reference.entities，要求引用 history 集订单且 created_week 为整数并 ≤ 事件 week；等于允许，缺失、未来、非历史引用均失败。历史候选创建周加入演化生效周，评测候选周仍按 instances.created_weeks；赋值仅引用当时存在的订单。检查仅证明结构化引用的时序，不宣称理解任意自由文本。
+4. 用户因连续两次 Stage 3 业务失败批准简化 C1、修复计划捕获后显式重启。命令 `python3 -m benchmark4.harness.reset_circuit --project datasets/refund_v2/project.yaml --source-state <旧state.json> --decision <用户决定及原因>` 仅在新运行 Stage 2 前执行一次；保存源路径、SHA256、完整旧状态及用户理由，新运行 Stage 3 失败计数从0开始，旧记录保持只读。无自动重置。
+5. 本轮 Stage 2 总预算≤3,000,000（早审、smoke、完整QA、后审合计）；Stage 3≤12,000,000（preflight/smoke/full）。smoke独立诊断，不替代Gate；Stage 2/3统计固定计划分母，缺失/环境/预算中断不得当作完整业务结论；输出匹配只作行为分类，不推断心理因果。
+
+### DECISIONS.md 全量迁入（2026-11-29 决策存档；P1 由上文取代）
+
+- P1：全部 Coding（Stage 3 code_probe/oracle_rule、Stage 5 两种 Coding 条件）每轮允许工具调用前输出简短推理/计划，提示上限 coding.reasoning_char_limit，默认400中文字符；原文保存 reasoning_text 并按原顺序重放，不伪造隐式思维，不截断已有证据。上限是提示约束，不新增 Gate 或格式判错标准。
+- P2：全部 Coding 使用 coding.temperature=0.7；QA 温度不变。增加提交率（具有最终 hidden judge 结果的试次/全部计划试次）与提交后解决率（resolved/已提交）。零提交时后者为 null；缺失或基础设施中断不得冒充完整业务统计。Oracle Gate 仍为每情境 resolved ≥2/3。
+- B1：Stage 5 coding_hinted 传保存的 task.hint；coding_natural 不传。Stage 3 code_probe 不提示团队历史、oracle_rule 已直接给完整规则，两档均不额外使用 hint。现有 Stage 5 已有传递代码，以回归测试锁定。
+- B2：snapshot 描述明确本试次世界固定，settle_return 的 world 参数接收此数据，重复调用相同。
+- B3：首次重复观测即反馈“世界状态未变化；请开始实现、运行公开测试或提交”；原 stall/no-edit 限额不变。
+
+### 既有协议决策回填（摘要；权威来源为 harness/V2_NOTES.md）
+
+- 答案协议：QA 先短推理，唯一 FINAL 标签包严格 result JSON；错误保留原始记录并计失败。
+- Gate 2：can-do 逐实例评分；single-role 逐角色×情境整批评分；负对照宽松恢复仅估计上界，不改变严格计分。
+- same model：显式 same_model_limitation 允许同模型，并披露限制。
+- masked：候选一致但属性对全部输出无影响时排除并单报；no_match 不推断 masked。
+- early review：QA 前早审与 QA 后审独立缓存，都执行五项检查。
+- severity：只有公开/QA 泄漏使无记忆可作答或期望歧义/错误为 blocking，其余 advisory。
+- per-stage binding：每阶段绑定实际输入及前级摘要；缺失或篡改拒绝复用。
+- review bundle exclusions：排除 README.md、DESIGN_V2_EXAMPLE.md；标准仅 SPEC.md、DESIGN_V2.md、harness/V2_NOTES.md。
+- C1 fallback overrule：SPEC 要求明确公开默认回退值；实付为公开默认，不算泄漏；C1 basis 属 public_fallback，不记记忆恢复。
+
+统计只依据新运行记录；smoke 单列，不进 Gate 分母。错路仅完整原始输出向量匹配等价类；未提交、协议错误及无匹配归 other，多匹配保留原始列表。行为分类不等同心理归因。失败不补抽，历史记录不回写。

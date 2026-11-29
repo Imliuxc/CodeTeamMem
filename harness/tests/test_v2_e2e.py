@@ -49,6 +49,8 @@ def test_compiled_project_stages_one_to_three(tmp_path):
             source=project.compiled[case]['impls']['reference' if header['team_record'] else 'public_default']
             answer=(dict(tool='finish',arguments={}) if len(envelope['input'])>1 else
                     dict(tool='write',arguments=dict(path='refunds/returns.py',content=source)))
+        if 'tool' in answer:
+            answer.setdefault('arguments', {})['plan'] = '检查接口并执行当前步骤。'
         return dict(text=('<FINAL>'+json.dumps(answer)+'</FINAL>' if 'result' in answer else json.dumps(answer)),usage_tokens=1)
     def reviewer(bundle, attempt, prompt, schema):
         paths=json.loads((bundle/'manifest.json').read_text())
@@ -62,13 +64,13 @@ def test_compiled_project_stages_one_to_three(tmp_path):
     assert len(report['design_review_advisory_findings']) == len(CHECKS)
     assert report['design_review_blocking_findings'] == []
     assert all(row['severity'] == 'advisory' for row in report['design_review_findings'])
-    # The deliberately non-team prior matches 13 trials.  The denominator is
+    # The deliberately non-team prior matches 6 instance trials (A=2, B=0, C1=0, C2=4).  The denominator is
     # the compiled validation plan, which may grow to satisfy global isolation.
     prior_denominator = (sum(r['set'] == 'validation' for r in project.compiled[case]['instances'])
                          * config['prior_probe']['runs'])
-    assert report['metrics']['prior_probe']['instance_correct'] == 13
+    assert report['metrics']['prior_probe']['instance_correct'] == 6
     assert report['metrics']['prior_probe']['instance_denominator'] == prior_denominator
-    assert report['headroom']==pytest.approx(1 - 13/prior_denominator) and report['single_role_max']==0
+    assert report['headroom']==pytest.approx(1 - 6/prior_denominator) and report['single_role_max']==0
     assert v2_qa.review(project,reviewer=lambda *args:pytest.fail('cached review called model'))['cases'][case]['passed']
     decision=next((project.out/'stage2_reviews').glob('*/decision.json'))
     original=decision.read_text()

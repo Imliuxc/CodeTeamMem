@@ -107,6 +107,7 @@ def test_stage3_mock_gate(project, monkeypatch):
         else:
             source = project.compiled['clawback_01']['impls']['reference' if header['team_record'] else 'public_default']
             action = dict(tool='write', arguments=dict(path='refunds/returns.py', content=source))
+        action.setdefault('arguments', {})['plan'] = '执行并检查本步操作。'
         return dict(text=json.dumps(action), usage_tokens=1)
     result = coding.stage3(project, 'clawback_01', provider, Utf8BoundTokenizer(),
                            BudgetGuard(1000000, enabled=True), mock_workspace)
@@ -157,7 +158,7 @@ def test_measurement_memory_bridge_closes_workspace(project,tmp_path,judge_env_e
             try:yield box
             finally:closed.append(True)
     def provider(text,*,max_output):
-        prompts.append(text);return dict(text='{"tool":"finish","arguments":{}}',usage_tokens=4)
+        prompts.append(text);return dict(text='{"tool":"finish","arguments":{"plan":"执行并检查本步操作。"}}',usage_tokens=4)
     def invoke():
         return coding_trial(project,'clawback_01','A','MEMORY_CONTEXT_UNIQUE','coding_natural',provider,Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),tmp_path/'coding',boxes)
     if judge_env_error:
@@ -218,6 +219,7 @@ def test_stage3_smoke_isolated_and_never_gate_evidence(project, monkeypatch):
         header = json.loads(envelope['input'][0]['content'])
         source = project.compiled['clawback_01']['impls']['reference' if header['team_record'] else 'public_default']
         action = dict(tool='finish', arguments={}) if len(envelope['input']) > 1 else dict(tool='write', arguments=dict(path='refunds/returns.py', content=source))
+        action.setdefault('arguments', {})['plan'] = '执行并检查本步操作。'
         return dict(text=json.dumps(action), usage_tokens=1)
     result = coding.stage3(diagnostic, 'clawback_01', provider, Utf8BoundTokenizer(), BudgetGuard(1000000, enabled=True), mock_workspace, smoke=True)
     assert len(result['records']) == 8

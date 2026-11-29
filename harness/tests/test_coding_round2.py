@@ -28,7 +28,7 @@ def test_snapshot_fixed_description_and_first_repeat(session):
     desc=next(t['description'] for t in tool_schemas() if t['name']=='snapshot')
     assert all(x in desc for x in ('fixed for this trial','world','same data'))
     s,t,b=session
-    def model(*a,**k): return dict(text='{"tool":"snapshot","arguments":{}}',reasoning_text='检查世界。',usage_tokens=1)
+    def model(*a,**k): return dict(text='{"tool":"snapshot","arguments":{"plan":"执行并检查本步操作。"}}',reasoning_text='检查世界。',usage_tokens=1)
     r=coding_session(s,t,b,model,Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),stage1_config()['stage2'],'B2','A')
     assert r['turns']==7
     assert r['log'][0]['tool_result']['content']==r['log'][1]['tool_result']['content']
@@ -44,7 +44,7 @@ def test_saved_hint_in_actual_header(project,tmp_path,condition):
     task,_=coding.build_task(project,'clawback_01'); prompts=[]
     def model(prompt,**kw):
         prompts.append(json.loads(json.loads(prompt)['input'][0]['content']))
-        return dict(text='{"tool":"finish","arguments":{}}',usage_tokens=1)
+        return dict(text='{"tool":"finish","arguments":{"plan":"执行并检查本步操作。"}}',usage_tokens=1)
     coding_trial(project,'clawback_01','A','memory',condition,model,Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),tmp_path/'trial',mock_workspace)
     if condition=='coding_hinted': assert prompts[0]['instruction']['hint']==task['hint']
     else: assert 'hint' not in prompts[0]['instruction']
@@ -70,3 +70,24 @@ def test_decisions_excluded_from_all_bindings_and_review_bundles(project,monkeyp
         assert not any('DECISIONS.md' in p for p in paths)
         raise Captured
     with pytest.raises(Captured): qa.review(project,reviewer=reviewer,early=early)
+
+
+@pytest.mark.parametrize('arguments', [{}, {'plan': 'x'*401}, {'plan': 7}])
+def test_plan_protocol_feedback_and_recovery(session, arguments):
+    s,t,b=session
+    actions=iter([dict(tool='write',arguments={**arguments,'path':'slot.py','content':'bad'}),
+                  dict(tool='finish',arguments={'plan':'检查后提交。'})])
+    def model(*a,**k):
+        return dict(text=json.dumps(next(actions,dict(tool='finish',arguments={'plan':'确认提交。'}))),usage_tokens=1)
+    r=coding_session(s,t,b,model,Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),stage1_config()['stage2'],'B2','A')
+    assert r['outcome']=='pass'
+    assert 'protocol_error' in r['log'][0]['tool_result']
+    assert (b.repo/'slot.py').read_text() == 'def f():\n    return 1\n'
+    assert r['log'][1]['plan']=='检查后提交。'
+    assert 'plan' in r['log'][2]['prompt']
+
+
+def test_all_tool_schemas_require_bounded_plan():
+    for tool in tool_schemas(17):
+        assert 'plan' in tool['parameters']['required']
+        assert tool['parameters']['properties']['plan']['maxLength']==17

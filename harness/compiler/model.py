@@ -152,5 +152,5 @@ def skeleton(recipe, project, domain, slot, line, instances):
     for i, e in enumerate(events, 1):
         e['event_id'] = f'k{i:02d}'
         if e['purpose'] in ('premise', 'evidence'):
-            e['may_reference']['entities'] = [r['id'] for r in instances if r['set'] == 'history' and set(r['points']) & set(e['memory_points'])]
+            e['may_reference']['entities'] = [r['id'] for r in instances if r['set'] == 'history' and r['order']['created_week'] <= e['week'] and set(r['points']) & set(e['memory_points'])]
     return events

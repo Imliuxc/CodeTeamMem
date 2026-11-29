@@ -177,7 +177,7 @@ def test_unobservable_version_fails(inputs):
 
 
 def test_C_equal_previous_version_rejected(inputs):
-    inputs['slot']['premises']['P_subsidy']['governs'] = ['basis', 'boundary', 'on_stop']
+    inputs['slot']['premises']['P_subsidy']['governs'] = list(inputs['slot']['public_default'])
     inputs['slot']['premises']['P_subsidy']['fallback'] = dict(inputs['slot']['public_default'])
     assert 'C_variants_discriminating' in failed(compile_design(**inputs)['static_check'])
 
@@ -359,7 +359,7 @@ def test_all_context_role_pairs_have_counterexamples(design):
     for roles in report['detail'].values():
         assert len(roles)==5
         assert all(r['alternatives'] and not r['sufficient'] for r in roles.values())
-    assert design['contexts']['C1']['tested_points'] == ['MP2','MP3','MP4','MP5']
+    assert design['contexts']['C1']['tested_points'] == ['MP2','MP4','MP5']
     assert design['contexts']['C1']['diagnostic_labels']['basis'] == 'public_fallback'
     c1 = [r for r in design['instances'] if r['context'] == 'C1']
     assert any('public_fallback' in r['points'] for r in c1)
@@ -443,3 +443,13 @@ def test_invalid_history_exposure_limit(inputs, value):
 
 
 pytestmark = pytest.mark.slow
+
+
+def test_history_entity_time_validation(inputs, design):
+    assert any(e['may_reference']['entities'] for e in design['skeleton'])
+    event = next(e for e in design['skeleton'] if e['purpose'] == 'premise')
+    future = next(r for r in design['instances'] if r['set'] == 'history' and r['order']['created_week'] > event['week'])
+    event['may_reference']['entities'] = [future['id']]
+    assert 'history_entities_exist_at_event' in failed(recheck(inputs, design))
+    event['may_reference']['entities'] = ['missing']
+    assert 'history_entities_exist_at_event' in failed(recheck(inputs, design))

@@ -46,6 +46,7 @@ def test_feedback_and_finish_confirmation_reach_native_history(session):
  acts=[{'tool':'write','arguments':{'path':'slot.py','content':'\n'+(b.repo/'slot.py').read_text()}},{'tool':'finish'},{'tool':'finish','arguments':{'reason':'No functional change intended in this fixture.'}}]
  def model(prompt,**kwargs):
   seen.append(json.loads(prompt));a=acts[len(seen)-1]
+  a.setdefault('arguments', {})['plan']='检查操作并继续。'
   return {'text':json.dumps(a),'usage_tokens':20}
  r=coding_session(s,t,b,model,Utf8BoundTokenizer(),BudgetGuard(6000000,enabled=True),stage1_config()['stage2'],'B2','A')
  assert r['outcome']=='pass' and not r['semantic_modified'] and r['no_change_reason']

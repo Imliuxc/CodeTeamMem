@@ -71,7 +71,14 @@ def session(tmp_path,seed):
 def provider(actions):
     values=iter(actions)
     def call(prompt,*,max_output):
-        return {'text':next(values,actions[-1]),'usage_tokens':20}
+        raw = next(values,actions[-1])
+        try:
+            action = json.loads(raw)
+            action.setdefault('arguments', {}).setdefault('plan', '检查本步操作。')
+            raw = json.dumps(action)
+        except ValueError:
+            pass
+        return {'text':raw,'usage_tokens':20}
     return call
 
 
@@ -102,7 +109,7 @@ def test_bad_or_escaping_actions(session,raw):
 
 def test_tool_chatter_stalls_without_50_paid_calls(session):
     seed,task,sandbox=session;calls=[]
-    def model(*a,**k): calls.append(1);return {'text':'{"tool":"list"}','usage_tokens':20}
+    def model(*a,**k): calls.append(1);return {'text':'{"tool":"list","arguments":{"plan":"检查文件列表。"}}','usage_tokens':20}
     result=coding_session(seed,task,sandbox,model,Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),config()['stage2'],'B0','A')
     assert result['outcome']=='model_wrong' and len(calls)==6  # initial inventory + five repeats
 
@@ -120,7 +127,7 @@ def test_responses_usage_cache_and_coding_log_are_preserved(session):
     usage=SimpleNamespace(input_tokens=12,output_tokens=8,total_tokens=20,
                           input_tokens_details=SimpleNamespace(cached_tokens=10))
     response=SimpleNamespace(id='mock-cache',status='completed',output_text='',usage=usage,
-        output=[SimpleNamespace(type='function_call',name='finish',arguments='{}',call_id='call-cache')])
+        output=[SimpleNamespace(type='function_call',name='finish',arguments='{"plan":"提交检查。"}',call_id='call-cache')])
     client=SimpleNamespace(responses=SimpleNamespace(create=lambda **kwargs:response))
     model=OpenAIResponsesProvider(model='fixture',enabled=True,client=client)
     result=coding_session(seed,task,sandbox,model,Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),config()['stage2'],'B2','A')
@@ -136,7 +143,7 @@ def test_native_replay_associates_actual_call_id_with_full_result(session):
     def create(**kwargs):
         sent.append(kwargs);i=len(sent)
         call=SimpleNamespace(type='function_call',name='read' if i==1 else 'finish',
-            arguments='{"path":"slot.py"}' if i==1 else '{}',call_id=f'actual-call-{i}')
+            arguments='{"path":"slot.py","plan":"检查文件。"}' if i==1 else '{"plan":"提交检查。"}',call_id=f'actual-call-{i}')
         return SimpleNamespace(id=f'response-{i}',status='completed',output_text='',output=[call],
             usage=SimpleNamespace(input_tokens=12,output_tokens=8,total_tokens=20))
     model=OpenAIResponsesProvider(model='fixture',enabled=True,client=SimpleNamespace(responses=SimpleNamespace(create=create)))
@@ -149,7 +156,7 @@ def test_native_replay_associates_actual_call_id_with_full_result(session):
     assert 'return 1' in feedback['content'] and not feedback['truncated']
     assert sent[1]['tool_choice']=='required' and sent[1]['parallel_tool_calls'] is False
     assert sent[1]['extra_body']=={'thinking':{'type':'disabled'}} and sent[1]['temperature']==0
-    assert result['log'][0]['provider_output']['arguments']=='{"path":"slot.py"}'
+    assert result['log'][0]['provider_output']['arguments']=='{"path":"slot.py","plan":"检查文件。"}'
 
 
 def test_new_file_exploration_does_not_prematurely_stall(session):
@@ -167,7 +174,7 @@ def test_new_file_exploration_does_not_prematurely_stall(session):
 def test_repeated_unchanged_file_reads_stop(session):
     seed,task,sandbox=session;calls=[]
     def model(*a,**k):
-        calls.append(1);return {'text':'{"tool":"read","arguments":{"path":"slot.py"}}','usage_tokens':20}
+        calls.append(1);return {'text':'{"tool":"read","arguments":{"path":"slot.py","plan":"检查文件。"}}','usage_tokens':20}
     result=coding_session(seed,task,sandbox,model,Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),config()['stage2'],'B2','A')
     assert result['outcome']=='model_wrong' and len(calls)==6
     assert result['log'][0]['progress']['exploration_used']==1
@@ -212,7 +219,7 @@ def test_fifty_turn_limit_survives_constant_ast_changes(session):
     seed,task,sandbox=session;calls=[]
     def model(*a,**k):
         calls.append(1)
-        return {'text':json.dumps({'tool':'write','arguments':{'path':'slot.py','content':f'def f():\n    return {len(calls)+1}\n'}}),'usage_tokens':20}
+        return {'text':json.dumps({'tool':'write','arguments':{'path':'slot.py','plan':'更新实现并检查。','content':f'def f():\n    return {len(calls)+1}\n'}}),'usage_tokens':20}
     result=coding_session(seed,task,sandbox,model,Utf8BoundTokenizer(),BudgetGuard(1500000,enabled=True),config()['stage2'],'B2','A')
     assert len(calls)==50 and result['outcome']=='model_wrong' and result['reason']=='turn limit'
 
@@ -225,7 +232,7 @@ def test_action_docs_are_anchor_neutral_and_placeholder_only(session):
             headers.append(header)
             names={t['name'] for t in value['tools']};assert 'run_cmd' not in names
             assert 'slot.py' not in json.dumps(header['examples'])
-            return {'text':'{"tool":"finish"}','usage_tokens':20}
+            return {'text':'{"tool":"finish","arguments":{"plan":"检查后提交。"}}','usage_tokens':20}
         coding_session(seed,task,sandbox,capture,Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True),config()['stage2'],anchor,'A')
     for h in headers:
         assert h['workspace_root']=='/home/worker/workspace'

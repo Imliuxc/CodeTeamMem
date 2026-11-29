@@ -99,7 +99,7 @@ contexts:
     kind: premise_invalidation
     invalidate: P_subsidy
     world:
-      carrier_bills: false
+      carrier_bills: true
   C2:
     kind: world_trigger
     world:

@@ -80,6 +80,18 @@ def check(recipe, project, domain, slot, config, line, ctx, paths, rows, events)
                                              introduced_by=change['id'], introduced_week=change['week'], token=token))
     add('history_no_anachronistic_scope', not anachronisms,
         dict(introductions=scope_introductions, denominator=sum(e['week'] < item['week'] for item in scope_introductions for e in events), hits=anachronisms))
+    history_by_id = {r['id']: r for r in rows if r['set'] == 'history'}
+    references = []
+    for event in events:
+        for identifier in event.get('may_reference', {}).get('entities', []):
+            row = history_by_id.get(identifier)
+            week = row.get('order', {}).get('created_week') if row else None
+            references.append(dict(event_id=event['event_id'], entity=identifier,
+                event_week=event['week'], created_week=week,
+                passed=type(week) is int and week <= event['week']))
+    add('history_entities_exist_at_event', all(r['passed'] for r in references),
+        dict(denominator=len(references), references=references,
+             criteria='全部 skeleton may_reference.entities；非历史实体、缺失或非整数创建周、晚于事件周均失败。'))
     add('values_per_attribute_le_3', all(len(a['values']) <= config['alternatives']['max_per_attribute'] for a in attrs.values()))
     add('candidate_combos_ge_3', math.prod(len(a['values']) for a in attrs.values()) >= config['alternatives']['min_count'])
     add('public_default_differs', line['versions'][-1]['state'] != slot['public_default'])

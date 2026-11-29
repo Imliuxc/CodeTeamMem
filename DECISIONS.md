@@ -1,8 +1,8 @@
-# 未绑定决策日志
+# 已合并决策日志
 
 ## 2026-11-29 — Stage 3 round 2（项目负责人批准）
 
-本文件不进入任何阶段摘要或任何审查 bundle；以后需要重跑 Stage 2 时再合并到 DESIGN_V2.md。当前三份 reviewer 标准及其他 Stage 1/2 输入保持不变。
+全部条目已于 Round 14 合并到 DESIGN_V2.md 和 harness/V2_NOTES.md 的“DECISIONS.md 全量迁入”节（含 P1–P2、B1–B3、九项协议回填及统计段）。P1 由 Round 14 的必填 plan 参数契约取代；以下保留原始决策文字供溯源。
 
 - P1：全部 Coding（Stage 3 code_probe/oracle_rule、Stage 5 两种 Coding 条件）每轮允许工具调用前输出简短推理/计划，提示上限 coding.reasoning_char_limit，默认400中文字符；原文保存 reasoning_text 并按原顺序重放，不伪造隐式思维，不截断已有证据。上限是提示约束，不新增 Gate 或格式判错标准。
 - P2：全部 Coding 使用 coding.temperature=0.7；QA 温度不变。增加提交率（具有最终 hidden judge 结果的试次/全部计划试次）与提交后解决率（resolved/已提交）。零提交时后者为 null；缺失或基础设施中断不得冒充完整业务统计。Oracle Gate 仍为每情境 resolved ≥2/3。

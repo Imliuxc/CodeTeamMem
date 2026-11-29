@@ -164,7 +164,10 @@ def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor,
                           {'tool':'test_base','arguments':{}},{'tool':'finish','arguments':{}}]}
     limit = cfg.get('reasoning_char_limit', 400)
     if type(limit) is not int or limit < 0: raise ValueError('invalid reasoning character limit')
-    header['workflow'] += f' 每轮工具调用前可先输出简短推理或计划，最多{limit}个中文字符。'
+    header['reasoning_char_limit'] = limit
+    header['workflow'] += f' 每次工具调用必须填写字符串 plan：本步计划：要做什么、覆盖哪些分支/条件；最多{limit}个字符。'
+    for example in header['examples']:
+        example['arguments']['plan'] = '执行本步操作并检查结果。'
     if type(cfg['max_turns']) is not int or cfg['max_turns']<1: raise ValueError('positive turn cap required')
     if guard.total_tokens>cfg.get('trial_token_limit',TRIAL_TOKEN_LIMIT):guard=guard.scope(cfg.get('trial_token_limit',TRIAL_TOKEN_LIMIT))
     initial_state=semantic_state(sandbox.repo,task['writable_paths'])
@@ -202,6 +205,13 @@ def coding_session(seed, task, sandbox, provider, tokenizer, guard, cfg, anchor,
             if measured.get('protocol_error'): raise ValueError(measured['protocol_error'])
             action = json.loads(raw)
             name = action['tool']; args = action.get('arguments',{})
+            plan = args.get('plan') if isinstance(args, dict) else None
+            row['plan'] = plan
+            if not isinstance(plan, str) or len(plan) > limit:
+                feedback = {'protocol_error': f'plan must be a string of at most {limit} characters; retry with a valid plan.'}
+                row['tool_result'] = feedback
+                history.append({'action': action, 'result': feedback, 'reasoning_text': measured.get('reasoning_text', ''), 'call_id': measured.get('tool_call_id') or f'offline_call_{turn}'})
+                continue
             discovery=None;source=None
             if name == 'finish' and not finish_warned and semantic_state(repo,task['writable_paths'])==initial_state:
                 finish_warned=True

@@ -83,6 +83,13 @@ def generate(slot, config, ctx, line, paths, kernel):
                   qa=config['instances']['qa_count'], hidden=config['instances']['coding_count'])
     k = config['instances']['min_discriminating_per_wrong']
     for batch in SETS:
+        if batch == 'history':
+            history_config = {**config, 'instances': {**config['instances'], 'created_weeks': sorted(set(config['instances'].get('created_weeks', [8,9])) | {v['from_week'] for v in line['versions']})}}
+            history_pool = list(candidates(slot, history_config))
+            rng.shuffle(history_pool)
+            batch_pools = {c: [o for o in history_pool if len({kernel(o, context['world'], params, slot['constants']) for params in combos}) >= minimum] for c, context in ctx.items()}
+        else:
+            batch_pools = pools
         rows = []
         def unused(c, options):
             return [o for o in options if tuple(sorted(o.items())) not in used_business_keys]
@@ -111,7 +118,7 @@ def generate(slot, config, ctx, line, paths, kernel):
             targets = [n for n in paths if c in relevance[n]]
             required = max(k, config['invalidation']['min_instances_per_wrong_path']) if c.startswith('C') else k
             for name in targets:
-                witnesses = [o for o in pools[c] if answer(kernel, slot, paths[name], o, context['world']) != kernel(o, context['world'], context['rule_state'], slot['constants'])]
+                witnesses = [o for o in batch_pools[c] if answer(kernel, slot, paths[name], o, context['world']) != kernel(o, context['world'], context['rule_state'], slot['constants'])]
                 if not witnesses:
                     raise ValueError(f'answer-space constraint has no wrong-path witness: {batch}/{c}/{name}')
                 while sum(name in r['wrong_answers'] and r['context'] == c for r in rows) < required:
@@ -126,7 +133,7 @@ def generate(slot, config, ctx, line, paths, kernel):
                         continue
                     if any(r['context']==c and contrast(kernel,slot,context,req,r['order']) for r in rows):
                         continue
-                    witnesses = unused(c, [o for o in pools[c] if contrast(kernel,slot,context,req,o)])
+                    witnesses = unused(c, [o for o in batch_pools[c] if contrast(kernel,slot,context,req,o)])
                     if not witnesses:
                         raise ValueError(f"Unidentifiable {batch}/{c}/{req['attribute']}/{req['setting']}: {req['left']} vs {req['right']}")
                     append(c, witnesses[0])
@@ -137,15 +144,15 @@ def generate(slot, config, ctx, line, paths, kernel):
                 selected = [r for r in rows if r['context']==c]
                 return math.prod(1/len({kernel(r['order'], ctx[c]['world'], p, slot['constants']) for p in combos}) for r in selected)
             while chance() > limit:
-                available = unused(c, pools[c])
+                available = unused(c, batch_pools[c])
                 if not available:
                     raise ValueError(f'insufficient distinct orders: {batch}/{c}')
                 append(c, rng.choice(available))
         while len(rows) < counts[batch]:
             c = rng.choice(list(ctx))
-            available = unused(c, pools[c])
+            available = unused(c, batch_pools[c])
             if not available:
-                available_contexts = [(name, unused(name, pools[name])) for name in ctx]
+                available_contexts = [(name, unused(name, batch_pools[name])) for name in ctx]
                 available_contexts = [(name, options) for name, options in available_contexts if options]
                 if not available_contexts:
                     raise ValueError(f'insufficient cross-set distinct orders for {batch}')

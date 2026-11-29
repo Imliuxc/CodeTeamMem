@@ -98,6 +98,8 @@ def test_project_stage_one_to_five_offline(tmp_path):
                 source = data['impls']['reference' if header['team_record'] else 'public_default']
                 answer = (dict(tool='finish', arguments={}) if len(envelope['input']) > 1 else
                           dict(tool='write', arguments=dict(path='refunds/returns.py', content=source)))
+            if 'tool' in answer:
+                answer.setdefault('arguments', {})['plan'] = '检查接口并执行当前步骤。'
             return dict(text=('<FINAL>'+json.dumps(answer)+'</FINAL>' if 'result' in answer else json.dumps(answer)), usage_tokens=1)
 
     def reviewer(bundle, attempt, prompt, schema):

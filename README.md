@@ -390,3 +390,17 @@ Stage 4 配置代理回归修复后，新目录为 `b3be007136218f4a0fe4d71a466e
 项目负责人批准的 P1/P2/B1–B3 及历史协议回填见 [DECISIONS.md](DECISIONS.md)。该日志不参与阶段摘要或审查 bundle，后续重跑 Stage 2 时再合并权威标准。本轮 Coding 温度统一0.7、允许保存并重放工具前短推理；固定世界描述和首次重复观测提示提前明确。Stage 5 hinted 使用 task.hint，Stage 3 两档不额外提示。
 
 报告提交率的分母为全部计划试次，分子为实际得到最终 hidden judge 的试次；提交后解决率分母为已提交试次，零提交记 null。完整报告之外的缺失/环境/预算中断单列；不将未提交伪造为 hidden 错误。Gate 不变；smoke 不参与正式分母。分类为完整向量匹配的错路等价类、resolved team_rule 或 other，不作心理归因。
+
+
+## Round 14（用户批准日期 2026-11-30）
+
+本节为当前规则，覆盖下方迁入旧决策中冲突的 P1 和旧 C1 定义。日期是用户给定的决策日期，不据此改写运行时间戳。
+
+1. Coding 每个工具 schema 必须有字符串 `plan`，描述为“本步计划：要做什么、覆盖哪些分支/条件”，长度不超过 coding.reasoning_char_limit（默认400字符）。保存每步原文为 plan，随原始工具参数重放，并在看板调用详情显示；额外返回的 reasoning_text 仍原样保留，不推断隐式思维。缺失、非字符串或超长 plan 返回 protocol feedback，不执行该工具，模型可在剩余步数内纠正；所有调用照常计费，不能伪造成有效操作。最终无提交仍失败。原 P1 仅允许正文输出未解决 required tool_choice 下正文为空的问题（上一轮 smoke8+正式132均为空），本轮明确改为参数契约。
+2. C1 仅测补贴前提失效：world={subsidy_active:false, carrier_bills:true}。basis=paid 是 public_fallback，不算 MP1 恢复；tested_points=MP2、MP4、MP5；MP3/on_stop 在承运商收费时不可测，停收只在 C2 测试。仍保留等号、新老单和超门槛费用的团队约定。wrong paths、各实例集、逐属性可辨识性与答案空间均重新编译；保留 team_rule_ignore_premise、over_reaction 和旧版本的适用行为等价类门槛，不删失败或降低门槛。手算：paid=10000、store_list=12000、created_week=9 => clawback=600；paid=12000、store_list=9000、created_week=8 => clawback=200；两例 refund_goods=paid，frozen 不影响 C1。
+3. 历史实体引用分母为全部 skeleton may_reference.entities，要求引用 history 集订单且 created_week 为整数并 ≤ 事件 week；等于允许，缺失、未来、非历史引用均失败。历史候选创建周加入演化生效周，评测候选周仍按 instances.created_weeks；赋值仅引用当时存在的订单。检查仅证明结构化引用的时序，不宣称理解任意自由文本。
+4. 用户因连续两次 Stage 3 业务失败批准简化 C1、修复计划捕获后显式重启。命令 `python3 -m benchmark4.harness.reset_circuit --project datasets/refund_v2/project.yaml --source-state <旧state.json> --decision <用户决定及原因>` 仅在新运行 Stage 2 前执行一次；保存源路径、SHA256、完整旧状态及用户理由，新运行 Stage 3 失败计数从0开始，旧记录保持只读。无自动重置。
+5. 本轮 Stage 2 总预算≤3,000,000（早审、smoke、完整QA、后审合计）；Stage 3≤12,000,000（preflight/smoke/full）。smoke独立诊断，不替代Gate；Stage 2/3统计固定计划分母，缺失/环境/预算中断不得当作完整业务结论；输出匹配只作行为分类，不推断心理因果。
+
+
+2026-11-29 决策日志全部迁入 DESIGN_V2.md / harness/V2_NOTES.md；DECISIONS.md 标记已合并。运行结果另见 reports/codex_jobs/round14.md。

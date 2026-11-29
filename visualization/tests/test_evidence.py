@@ -254,7 +254,8 @@ def test_generic_call_endpoint_and_version_isolation(evidence):
     from urllib.parse import urlencode
     root, v = evidence
     call = {'request': {'messages': [{'role': 'user', 'content': '已保存请求'}]},
-            'raw_answer': '已保存回答', 'model': 'fixture', 'usage_tokens': 7}
+            'raw_answer': '已保存回答', 'model': 'fixture', 'usage_tokens': 7,
+            'log': [{'turn': 1, 'plan': '检查公开接口与边界。', 'usage_tokens': 7}]}
     put(v / 'cases/c/generation.json', {'records': [call]})
     put(v.parent / 'v2/private.json', {'records': [call]})
     srv = make_server(root, 0)
