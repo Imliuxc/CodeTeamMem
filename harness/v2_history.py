@@ -230,10 +230,22 @@ def verify_case(project,case,public,sources,verifier,tokenizer,guard):
 
 
 @scoped(4)
-def stage4(project,generator,verifier,tokenizer,guard):
+def stage4(project,generator,verifier,tokenizer,guard,*,replay_from=None):
     from .v2_project import case_guards
     guards = case_guards(project, 4, guard)
-    public,sources=generate(project,generator,verifier,tokenizer,guard,guards=guards)
+    if replay_from is not None:
+        # Replay: load existing public_stream and sources, skip generate()
+        from pathlib import Path
+        src = Path(replay_from)
+        public = [json.loads(line) for line in (src/'public_stream.jsonl').read_text().splitlines()]
+        sources = read(src/'sources.json')
+        # Copy generation artifacts to current output directory
+        import shutil
+        for name in ('public_stream.jsonl','sources.json','render_audit.json','generation_calls.json','render_verification_calls.json'):
+            if (src/name).exists():
+                shutil.copy2(src/name, project.out/name)
+    else:
+        public,sources=generate(project,generator,verifier,tokenizer,guard,guards=guards)
     reports={c:verify_case(project,c,public,sources,verifier,tokenizer,guards[c]) for c in project.spec['cases']}
     return dict(passed=all(r['passed'] for r in reports.values()),cases=reports)
 
