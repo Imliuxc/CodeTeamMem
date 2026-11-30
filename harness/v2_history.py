@@ -112,7 +112,7 @@ def verification_items(project,case,public,sources):
     data=project.compiled[case]
     runs=project.config['verify']['ablation_runs']
     if type(runs) is not int or runs<1: raise ValueError('positive ablation_runs required')
-    for key in ('full_history_min','single_role_max'):
+    for key in ('full_history_min','oracle_evidence_min','single_role_max'):
         if not 0<=project.config['verify'][key]<=1: raise ValueError('invalid verification threshold')
     if not 0<=project.config['discrimination']['min_index']<=1: raise ValueError('invalid discrimination threshold')
     recipe=project.inputs[case]['recipe']
@@ -152,6 +152,7 @@ def verification_items(project,case,public,sources):
                                         public_policy=project.inputs[case]['domain']['public_policy']+'\n'+state.get('public_text_added',''),
                                         snapshot=dict(world=state['world'],items=[r['order'] for r in instances]),
                                         question='逐笔给出应向用户收回的运费（分）',output_schema={'result':'string_int_map'},
+                                        reasoning_char_limit=reasoning_char_limit(project.config),
                                         _reasoning_char_limit=reasoning_char_limit(project.config)))
 
 
@@ -176,6 +177,8 @@ def summarize(project,case,public,sources,records):
         rate=outcomes.count('pass')/len(outcomes)
         negative=name=='no_memory' or name.startswith(('single_role:','drop_events:'))
         threshold=cfg['verify']['single_role_max'] if negative else cfg['verify']['full_history_min']
+        if name=='oracle_evidence':
+            threshold=cfg['verify']['oracle_evidence_min']
         if name=='no_memory':
             setting=cfg['verify']['no_memory_max']
             threshold=(1/math.prod(len(a['values']) for a in project.inputs[case]['slot']['attributes'].values())+setting['margin']) if isinstance(setting, Mapping) else setting
@@ -184,7 +187,7 @@ def summarize(project,case,public,sources,records):
         row=dict(metrics=diagnostics(diagnostic_groups[name]),name=name,expect='low' if negative else 'high',accuracy=rate,threshold=threshold,passed=passed,denominator=len(outcomes),parse_errors=outcomes.count('parse_error'))
         if name.startswith('drop_source:'):
             version=next(i['previous_version'] for i in plan if i['name']==name)
-            row.update(expect='answers_match:'+version,match_rate=rate)
+            row.update(expect='answers_match:'+version,match_rate=rate,diagnostic_only=True,passed=True)
         if name.startswith('drop_events:'): row['accuracy_C']=rate
         ablations.append(row)
     rates={r['name']:r['accuracy'] for r in ablations}

@@ -61,6 +61,7 @@ render:
   max_sentences: 3
   max_gold_similarity: 0.6
 verify:
+  oracle_evidence_min: 0.4
   full_history_min: 0.6666666666666666
   single_role_max: 0.3333333333333333
   ablation_runs: 3

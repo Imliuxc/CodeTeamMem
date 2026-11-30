@@ -54,3 +54,16 @@ F4：本轮 Stage 3 总预算上限 10,000,000 token。preflight 无模型且通
 
 - S4-D5：`harness/v2_history.py` 的 generate() 仅对 `kind != 'log'` 执行 gold_similarity > limit 拒绝。log 为客观事实记录，与 gold 高度一致不应成为拒绝原因；chat（propose/approve/noise）继续执行 0.6 阈值，等于允许。仍记录原始相似度，但 log 报告标记 SKIPPED；其他 L1 与 L2 校验不变。k08 的 must_express 与 gold.key_premise 相同是设计冲突证据，不推断模型内部原因。
 - 在新 artifact 重置 Stage 4 失败计数为0，原因：`k08 log-event similarity check was inapplicable; fixed by S4-D5.` 保留旧运行记录及源状态哈希，Stage 2/3 绑定须严格一致。预算最多3,000,000 token；只运行 Stage 4，不批准人审、不执行 Stage 5。未生成或校验未执行记为缺失，不计为成功。
+
+
+## 2026-12-01 — Stage 4 retry 3（项目负责人批准）
+
+- S4-D6：verification payload 显式增加 reasoning_char_limit，取 qa.reasoning_char_limit；保留共享 qa_prompt() 及其 _reasoning_char_limit 输入。核查当前代码已强制唯一 `<FINAL>{"result":{...}}</FINAL>`、全部实例 ID 和整数值，故不重复增加会被共享 prompt 覆盖的 instruction。此前格式失败不能直接归因为缺少格式指令；本轮仍保留原始回答、严格解析及固定分母。
+- S4-D7：drop_source:* 仅为 pilot 诊断，行标记 diagnostic_only=true、passed=true，仍保存 accuracy/match_rate（相对前一版本的整批精确匹配率）。移除源操作而保留后续 diff，不保证可重建前一版本；这是一项原 Gate 假设限制，不把混合版本输出推断为心理因果。此项通过不代表回答正确。
+- S4-D8：verify.oracle_evidence_min=0.4，oracle_evidence 使用独立阈值；full_history_min 不变。依据是用户提供的 round19 必要事件档 5/12 pilot 观测，有限上下文是可能解释而非已验证因果。该阈值在观察后调整，仅为 pilot 准入，不用于论文确认性结论。
+- 数据口径：每档纳入全部适用 validation 情境 × ablation_runs，整批精确正确才计一次成功；parse_error 计失败且不移出分母，负对照继续用格式错可能全对上界。缺失、环境或预算中断不算通过，不补抽。区分度仍为 oracle_evidence 减最高 single_role。
+- 执行限制：旧记录只读；必须先核验 s2=109accc13286e24e、s3=034fb8332b000f2e 未变，才在新目录重置 Stage 4 并运行，理由为 “drop_source gate fixed (D7), oracle_evidence threshold adjusted (D8), parse_error format fixed (D6).”。若绑定改变则停止，不改写准入。预算上限3,000,000 token；不批准人审、不执行 Stage 5。
+
+核验结果：D8 新键使 Stage 2 摘要变为 `9cc0cb583135bb16`、Stage 3 变为 `8aa27f5e58173f14`；仅在内存移除该键后恢复指定旧摘要，Stage 1 未变。因为 stage_binding.py 将 verify 整节从 Stage 2 起绑定，本轮停在复用前，不重置、不运行模型、不批准 Stage 5。后续须先解决阶段配置绑定迁移；不能直接改写旧摘要或准入文件。证据：`reports/stage4_retry3_s4d6_d8_20261201/binding_check.json`。
+
+Round19 原始回答离线复核补充：full_history 的3次格式错为1次重复 FINAL 块、2次实例 ID 集合错误；oracle_evidence 的1次格式错为实例 ID 集合错误，并非缺失 FINAL。drop_source:e9 为1/6，其余四档为0/6，因此“全部0%”不准确。保留用户批准的 D6–D8，但不将这些错误前提作为已证实归因；未重算或覆盖旧 Gate。详见 `reports/stage4_retry3_s4d6_d8_20261201/previous_run_audit.json`。

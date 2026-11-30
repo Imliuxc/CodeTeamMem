@@ -81,6 +81,8 @@ def test_fixed_validation_ablation_replay(tmp_path):
     assert {'full_history','oracle_evidence','no_memory','drop_source:e2','drop_source:e5'}<=names
     assert all(i['payload']['_reasoning_char_limit']==800 for i in items)
     assert '推理最多 800 个中文字符' in json.loads(history.qa_prompt(items[0]['payload']))['instruction']
+    assert all(i['payload']['reasoning_char_limit']==800 for i in items)
+    assert '<FINAL>' in json.loads(history.qa_prompt(items[0]['payload']))['instruction']
     records=[]
     for item in items:
         negative=item['name']=='no_memory' or item['name'].startswith(('single_role:','drop_events:'))
@@ -89,6 +91,24 @@ def test_fixed_validation_ablation_replay(tmp_path):
     report=history.summarize(p,'clawback_01',public,sources,records)
     assert report['passed']
     assert all(r['denominator']>0 for r in report['ablations'])
+    oracle=next(r for r in report['ablations'] if r['name']=='oracle_evidence')
+    assert oracle['threshold']==p.config['verify']['oracle_evidence_min']==0.4
+    # A score between the two thresholds must pass only the oracle gate.
+    p.config['verify']['full_history_min']=1
+    seen=0
+    for record in records:
+        item=record['item']
+        if item['name']=='oracle_evidence':
+            seen+=1
+        if item['name'].startswith('drop_source:') or (item['name']=='oracle_evidence' and seen%2==0):
+            answer={k:v+1 for k,v in item['expected'].items()}
+            record.update(raw_answer='<FINAL>'+json.dumps({'result':answer})+'</FINAL>',outcome='model_wrong')
+    report=history.summarize(p,'clawback_01',public,sources,records)
+    oracle=next(r for r in report['ablations'] if r['name']=='oracle_evidence')
+    assert oracle['passed'] and 0.4<=oracle['accuracy']<1
+    assert report['passed']
+    drops=[r for r in report['ablations'] if r['name'].startswith('drop_source:')]
+    assert drops and all(r['diagnostic_only'] and r['passed'] and r['accuracy']==r['match_rate']==0 for r in drops)
     records[0]['outcome']='model_wrong'
     with pytest.raises(ValueError,match='outcome changed'): history.summarize(p,'clawback_01',public,sources,records)
     with pytest.raises(ValueError,match='valid reviewed'): history.validate_lock(p)
