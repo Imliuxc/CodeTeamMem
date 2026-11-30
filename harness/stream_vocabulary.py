@@ -22,11 +22,15 @@ def scalar_tokens(value):
     return {x for x in result if x}
 
 
+MODULE_PATH = re.compile(r'[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+')
+
+
 def identifiers(value):
     """Identifiers in public text/keys; entire prose is not a code identifier."""
     result=set()
     for text in scalar_tokens(value):
         result.update(IDENTIFIER.findall(text));result.update(PATH.findall(text))
+        result.update(MODULE_PATH.findall(text))
     return result
 
 
