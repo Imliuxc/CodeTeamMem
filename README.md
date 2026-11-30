@@ -431,3 +431,12 @@ Stage 4 配置代理回归修复后，新目录为 `b3be007136218f4a0fe4d71a466e
 核验结果：D8 新键使 Stage 2 摘要变为 `9cc0cb583135bb16`、Stage 3 变为 `8aa27f5e58173f14`；仅在内存移除该键后恢复指定旧摘要，Stage 1 未变。因为 stage_binding.py 将 verify 整节从 Stage 2 起绑定，本轮停在复用前，不重置、不运行模型、不批准 Stage 5。后续须先解决阶段配置绑定迁移；不能直接改写旧摘要或准入文件。证据：`reports/stage4_retry3_s4d6_d8_20261201/binding_check.json`。
 
 Round19 原始回答离线复核补充：full_history 的3次格式错为1次重复 FINAL 块、2次实例 ID 集合错误；oracle_evidence 的1次格式错为实例 ID 集合错误，并非缺失 FINAL。drop_source:e9 为1/6，其余四档为0/6，因此“全部0%”不准确。保留用户批准的 D6–D8，但不将这些错误前提作为已证实归因；未重算或覆盖旧 Gate。详见 `reports/stage4_retry3_s4d6_d8_20261201/previous_run_audit.json`。
+
+
+## 2026-12-01 — Stage 4 retry 4（S4-D9，用户批准）
+
+- S4-D6：验真通过共享 qa_prompt 强制唯一 `<FINAL>{"result":{...}}</FINAL>`，保留严格 ID/整数解析；不将既往格式错误一概归因于缺少 FINAL 指令。
+- S4-D7：drop_source 为 diagnostic_only，passed=True；accuracy/match_rate 仍按前一版本整批精确匹配统计，通过标记不代表回答正确。
+- S4-D8 / S4-D9：独立阈值实际为 `render.oracle_evidence_min=0.4`，覆盖上节旧位置 `verify.oracle_evidence_min`。移至 render 节使该配置从 Stage 4 绑定，避免使 Stage 2/3 失效；必须实测 s2=109accc13286e24e、s3=034fb8332b000f2e 不变，不能改写旧准入。
+- 分母仍为各档全部适用 validation 情境 × ablation_runs；整批精确正确才计成功，parse_error 留在分母计失败，负对照用含格式错误的上界。缺失、环境错误和预算中断不算通过，不补抽。full_history 至少 2/3，oracle_evidence 至少 0.4，区分度 oracle_evidence − 最高 single_role 至少 0.2；阈值相等通过。drop_source 仅诊断，不参与业务拒绝。
+- 新目录重置 Stage 4，保留最近失败源状态及哈希，原因："Three verification fixes applied (D6/D7/D8/D9): FINAL format enforced, drop_source made diagnostic-only, oracle_evidence threshold adjusted to 0.4." 旧记录不改；本轮预算≤3,000,000 tokens，到人工审核门停止，不批准、不运行 Stage 5。阈值为观察后调整的 pilot 规则，不用于论文确认性结论。
