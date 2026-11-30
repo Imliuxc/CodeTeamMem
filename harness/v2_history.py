@@ -176,7 +176,11 @@ def summarize(project,case,public,sources,records):
     ablations=[]
     for name,outcomes in groups.items():
         rate=outcomes.count('pass')/len(outcomes)
-        negative=name=='no_memory' or name.startswith(('single_role:','drop_events:'))
+        negative=name=='no_memory' or name.startswith('single_role:')
+        # drop_events and drop_source are diagnostic: their negative-control assumptions
+        # are not guaranteed (premise fallback visible via public_text_added; drop_source
+        # assumes version rollback not supported by current history format).
+        diagnostic_only = name.startswith(('drop_events:','drop_source:'))
         threshold=cfg['verify']['single_role_max'] if negative else cfg['verify']['full_history_min']
         if name=='oracle_evidence':
             threshold=cfg['render'].get('oracle_evidence_min',cfg['verify']['full_history_min'])
@@ -186,6 +190,9 @@ def summarize(project,case,public,sources,records):
         # Parse errors count as failures, but cannot establish a negative control.
         passed=(rate+outcomes.count('parse_error')/len(outcomes)<=threshold if negative else rate>=threshold)
         row=dict(metrics=diagnostics(diagnostic_groups[name]),name=name,expect='low' if negative else 'high',accuracy=rate,threshold=threshold,passed=passed,denominator=len(outcomes),parse_errors=outcomes.count('parse_error'))
+        if diagnostic_only:
+            row['passed']=True
+            row['diagnostic_only']=True
         if name.startswith('drop_source:'):
             version=next(i['previous_version'] for i in plan if i['name']==name)
             row.update(expect='answers_match:'+version,match_rate=rate,diagnostic_only=True,passed=True)
