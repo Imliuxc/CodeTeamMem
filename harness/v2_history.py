@@ -62,7 +62,7 @@ def generate(project, generator, verifier, tokenizer, guard, *, guards=None):
             elif event['kind'] == 'pytest':
                 raise ValueError('pytest event requires a compiler-bound Stage 3 raw log; unsupported skeleton')
             else:
-                payload = dict(instruction='以当前角色自然发言，一至三句；只表达当前事件，不泄露后续决定。',
+                payload = dict(instruction='以当前角色自然发言，一至三句；只表达当前事件，不泄露后续决定。' + ('；批准时只表达同意，不重复具体数字或规则细节。' if event['purpose']=='approve' else ''),
                                role=event['role'],jargon=project.inputs[case]['domain']['jargon'].get(event['role'],{}),
                                recent_turns=public[-6:],must_express=event['must_express'],forbid=event['forbid'],may_reference=event['may_reference'])
                 for attempt in range(cfg['max_regenerations']+1):

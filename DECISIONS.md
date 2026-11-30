@@ -43,3 +43,8 @@ F4：本轮 Stage 3 总预算上限 10,000,000 token。preflight 无模型且通
 - S4-D1：`render.max_gold_similarity` 从 null 设置为 0.6，作为本轮 pilot 阈值。L1 对每条非代码生成文本，与当前 case 的 timeline.gold 中全部非空字符串片段比较，取最大相似度；完整包含片段记 1，否则用 SequenceMatcher 比例。大于 0.6 拒绝，等于允许；结构校验先失败时相似度未计算，不补造分数。L2 另验表达与提前泄漏；每事件最多初次生成加 2 次重写，失败不入公开流。
 - S4-D2：本轮 Stage 4 CLI 总预算上限 3,000,000 token；与配置上限取较小值。只运行生成及验真，到人工证据摘要审核门停止，不批准、不执行 Stage 5。
 - S4-D3：指定源为 Round 16 artifact `b1e65ef790dd6428cb6dd47658cbfeb2e60c275c128e955a1ec0e447662ca7be`；原状态 Stage 3 / GATE。复用须验证当前 Stage 2/3 输入绑定与源证据相同，缺失或不一致不能推断准入成功；原记录保持只读。
+
+## 2026-11-30 — Stage 4 retry（项目负责人批准）
+
+- S4-D4：Stage 4 生成 chat approve 事件时，`harness/v2_history.py` 的 `generate()` 在 payload instruction 追加“；批准时只表达同意，不重复具体数字或规则细节。”，其他 purpose 不追加。Round 17 的 k02 三次均重复提案细节且 L2 判 `premature_leak=true`；将首次失败按生成提示质量问题处理、不归为内容设计错误，是本次项目负责人重试决策，不是已证实的模型内部因果。
+- 在新 artifact 中将 Stage 4 失败计数由 1 重置为 0，保留源状态、摘要及理由：`k02 approve generation fixed by S4-D4; first failure was generation prompt quality, not content design error.` 旧运行记录保持只读；复用前严格核对 Round 16 Stage 2/3 输入绑定。预算上限仍为 3,000,000 token；不改 L1/L2、评分分母或 Gate 阈值，不补抽失败；到人工审核门停止，不批准、不运行 Stage 5。
