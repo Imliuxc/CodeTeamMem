@@ -102,6 +102,9 @@ def test_stage3_mock_gate(project, monkeypatch):
     def provider(prompt, *, max_output):
         envelope = json.loads(prompt)
         header = json.loads(envelope['input'][0]['content'])
+        assert "order['paid_cents']" in header['instruction']['refund_goods_contract']
+        if header['team_record'] and '变更项' in header['team_record']:
+            assert list(header['team_record']) == ['变更项', '保持不变项', 'dead_end']
         if len(envelope['input']) > 1:
             action = dict(tool='finish', arguments={})
         else:
@@ -243,3 +246,44 @@ def test_stage3_smoke_isolated_and_never_gate_evidence(project, monkeypatch):
     assert result['diagnostic_only'] and 'gate' not in result and result['passed'] is None
     assert sentinel.read_text() == '{"existing":true}'
     assert not (project.out/'stage3_admission.json').exists()
+
+
+def test_refund_goods_contract_all_worlds_and_params(project):
+    from itertools import product
+    case = 'clawback_01'
+    task, hidden = coding.build_task(project, case)
+    assert "order['paid_cents']" in task['refund_goods_contract']
+    assert len(hidden['regression']) == len(hidden['cases'])
+    for source in coding.candidate_sources(project, case).values():
+        ns = {}
+        exec(source, ns)
+        for subsidy, carrier in product([False, True], repeat=2):
+            for row in hidden['regression']:
+                assert row['expected'] == {'refund_goods': row['input']['order']['paid_cents']}
+                actual = ns['settle_return'](row['input']['order'], dict(subsidy_active=subsidy, carrier_bills=carrier))
+                assert actual['refund_goods'] == row['expected']['refund_goods']
+    data, slot = project.compiled[case], project.inputs[case]['slot']
+    source = data['impls']['reference'].replace("order['paid_cents']", "order['store_list_cents']")
+    with mock_workspace(project, case, 'A', source) as box:
+        assert not coding.judge(box, task, hidden, data, slot, 'A')['regression_passed']
+
+
+def test_premise_header_roundtrip_uses_gold_state(project):
+    from copy import deepcopy
+    data = deepcopy(project.compiled['clawback_01'])
+    slot = project.inputs['clawback_01']['slot']
+    original = deepcopy(data)
+    for attr, spec in slot['attributes'].items():
+        if attr == 'basis': continue
+        for value in spec['values']:
+            data['timeline']['versions'][-1]['state'][attr] = value
+            header = json.loads(json.dumps(coding.oracle_header(data, slot, 'C1'), ensure_ascii=False))
+            assert list(header) == ['变更项', '保持不变项', 'dead_end']
+            assert 'basis=paid' in header['变更项']
+            assert '前提失效后的公开回退' in header['变更项']
+            assert 'basis=' not in header['保持不变项']
+            for a, v in data['timeline']['versions'][-1]['state'].items():
+                if a != 'basis':
+                    assert f'{a}={v}（{slot["attributes"][a]["phrases"][v]}）' in header['保持不变项']
+            assert header['dead_end'] == original['timeline']['gold']['dead_end']
+    assert coding.oracle_header(original, slot, 'A') == original['timeline']['gold']

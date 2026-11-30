@@ -25,6 +25,27 @@ def candidate_sources(project, case):
             for i, values in enumerate(itertools.product(*(a['values'] for a in attrs.values())))}
 
 
+def oracle_header(data, slot, context):
+    """Present effective changes separately from the unchanged gold team state."""
+    ctx = data['contexts'][context]
+    gold = data['timeline']['gold']
+    if ctx.get('kind') != 'premise_invalidation':
+        return deepcopy(gold)
+    state = data['timeline']['versions'][-1]['state']
+    changed = {}
+    for premise in slot['premises'].values():
+        if ctx['world'][premise['world_var']] != premise['holds_when']:
+            changed.update({attr: premise['fallback'][attr] for attr in premise['governs']})
+    def describe(attr, value):
+        return f"{attr}={value}（{slot['attributes'][attr]['phrases'][value]}）"
+    return {
+        '变更项': '；'.join(describe(a, v) + '：前提失效后的公开回退' for a, v in changed.items()),
+        '保持不变项': '；'.join(describe(a, v) for a, v in state.items() if a not in changed)
+                     + f"；threshold={slot['constants']['threshold']}；以上约定继续有效",
+        'dead_end': deepcopy(gold['dead_end']),
+    }
+
+
 def build_task(project, case):
     data, inputs = project.compiled[case], project.inputs[case]
     issue, slot = inputs['issue'], inputs['slot']
@@ -32,7 +53,8 @@ def build_task(project, case):
                 signature=issue['signature'], writable=issue['writable'],
                 coding_role=inputs['recipe']['coding_role'],
                 issue=issue['issue'].format(entry=slot['entry_point']),
-                contexts=list(data['contexts']))
+                contexts=list(data['contexts']),
+                refund_goods_contract="refund_goods 沿用现有代码逻辑，始终等于 order['paid_cents']，不受 world 或团队参数影响；不是团队规则测试点。团队规则仅支配 clawback。")
     if issue.get('hint'): task['hint'] = issue['hint']
     rows = []
     for row in data['instances']:
@@ -207,10 +229,11 @@ def stage3(project, case, provider, tokenizer, guard, sandbox_factory=None, *, s
             if hasattr(provider, 'temperature'):
                 provider.temperature = cfg['coding'].get('temperature',0.7)
             for context in task['contexts']:
-                memory = '' if regime == 'code_probe' else data['timeline']['gold']
+                memory = '' if regime == 'code_probe' else oracle_header(data, inputs['slot'], context)
                 seed = dict(public_policy=inputs['domain']['public_policy'], data_schema=inputs['domain']['entity_fields'],
                             qa={'anchor_contexts': {regime: memory}})
                 instruction = dict(issue=task['issue'], coding_role=task['coding_role'], signature=task['signature'],
+                                   refund_goods_contract=task['refund_goods_contract'],
                                    public_text_added=data['contexts'][context].get('public_text_added', ''))
                 if regime == 'code_probe':
                     instruction['repository'] = {str(p.relative_to(project.repo)): p.read_text()

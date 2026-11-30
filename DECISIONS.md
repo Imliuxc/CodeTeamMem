@@ -29,3 +29,11 @@
 - 正式 Stage 3 `oracle_rule` Coding 每个 context 运行 `stage3.oracle_repeats=6`，缺省值为 6；`code_probe` 仍为每 context 30 次，Stage 3 smoke 仍使用自己的 1+1 诊断次数。
 - Gate 不变：每个 context 的 Oracle resolved 比例至少 2/3。固定分母是全部 context × 6 个正式试次；未提交、`model_wrong` 和协议错误都留在分母中计失败，环境错误或预算中断不冒充完整业务结论，失败不补抽。
 - 决策依据是 Round 14 正式 C1 Oracle 为 1/3，而相同设置的独立诊断为 6/6；这两项是观测事实，只支持“3 次样本在 temperature=0.7 下波动过大”的实验设计判断，不把诊断 6/6 当作 Gate 证据，也不将跨运行差异归因为已证实的单一机制。
+
+
+## Round 16（用户决定日期 2026-11-30）
+
+F1：refund_goods 不是团队规则测试点，沿用现有底座 paid_cents；团队规则仅支配 clawback。Coding 任务明确该契约，回归覆盖所有候选参数、四种补贴/收费世界与全部 hidden 订单；商品退款错误仍由既有 hidden regression 拒绝，不改变评分。
+F2：仅 Stage 3 premise_invalidation Oracle 头重排为“变更项”“保持不变项”，最后放 dead_end。变更从失效 premise 的 governs/fallback 读取；不变项从 timeline 最终 gold state（versions[-1].state）逐项读取，附 slot 对应值文案与门槛，不透露选择理由。测试变动 gold 各不变属性的全部候选值并 JSON round-trip，禁止硬编码。Stage 2 gold 和摘要不变。
+F3：用户显式批准重置 Stage 3 熔断器。前两次失败是 Round 14 C1 1/3（小样本），Round 15 C1 3/6；Round 15 观察到 refund_goods 混淆和 C1 公开回退扩大到其他属性。本轮修复提示后在新目录重启，旧证据只读；这些行为观察不证明模型内部因果。
+F4：本轮 Stage 3 总预算上限 10,000,000 token。preflight 无模型且通过后跳过 smoke，正式 code_probe 每情境30次、oracle_rule每情境6次；Gate 仍每情境 resolved ≥2/3，不补抽，停在 Gate 3。分布按完整向量匹配错路分类；未提交/无匹配为 other，多匹配保留原始列表。失败 hidden 只以原始订单为分母，变形/回归另报，缺失证据不推断成功。决策仅记本文件。
