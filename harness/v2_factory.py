@@ -23,7 +23,6 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
     factory = Factory(state, stages=5, case_id=project.spec['id'], execution=project.execution)
     cases = project.spec['cases']
     replay_stage2_from = unused.pop('replay_stage2_from', None)
-    replay_stage4_from = unused.pop('replay_stage4_from', None)
     if replay_stage2_from is not None and stage != 2:
         raise ValueError('Stage 2 replay source requires --stage 2')
     tokenizer = tokenizer or Utf8BoundTokenizer()
@@ -33,7 +32,7 @@ def run_project(project, action, *, stage=None, provider=None, tokenizer=None, b
         if action == 'lock' or (action == 'run' and stage in (4, 5)):
             return _later_stages(project, factory, action, stage, provider, tokenizer, budget,
                                  approval, generator_provider, verifier_provider, adapters,
-                                 sandbox_factory, run_id, state_path, replay_stage4_from=replay_stage4_from)
+                                 sandbox_factory, run_id, state_path)
         if (project.out/'PROJECT_LOCKED.json').exists() and action != 'check':
             raise ValueError('project version already locked')
         if action == 'check':
@@ -198,8 +197,7 @@ def _stage3_evidence(project):
 
 
 def _later_stages(project, factory, action, stage, provider, tokenizer, budget, approval,
-                  generator, verifier, adapters, sandbox_factory, run_id, state_path, *,
-                  replay_stage4_from=None):
+                  generator, verifier, adapters, sandbox_factory, run_id, state_path):
     from . import v2_history, v2_exam
     from .budget_guard import BudgetExceeded
     locked = project.out/'PROJECT_LOCKED.json'
@@ -252,8 +250,7 @@ def _later_stages(project, factory, action, stage, provider, tokenizer, budget, 
     result = {}
     def execute(_):
         if stage == 4:
-            result.update(v2_history.stage4(project, generator, verifier, tokenizer, guard,
-                                            replay_from=replay_stage4_from))
+            result.update(v2_history.stage4(project, generator, verifier, tokenizer, guard))
             return result['passed']
         output = project.out/'stage5_runs'/run_id
         result.update(v2_exam.run(project, verifier, tokenizer, guard, output,
