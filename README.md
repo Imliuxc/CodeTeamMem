@@ -442,3 +442,11 @@ Round19 原始回答离线复核补充：full_history 的3次格式错为1次重
 - S4-D8 / S4-D9：独立阈值实际为 `render.oracle_evidence_min=0.4`，覆盖上节旧位置 `verify.oracle_evidence_min`。移至 render 节使该配置从 Stage 4 绑定，避免使 Stage 2/3 失效；必须实测 s2=109accc13286e24e、s3=034fb8332b000f2e 不变，不能改写旧准入。
 - 分母仍为各档全部适用 validation 情境 × ablation_runs；整批精确正确才计成功，parse_error 留在分母计失败，负对照用含格式错误的上界。缺失、环境错误和预算中断不算通过，不补抽。full_history 至少 2/3，oracle_evidence 至少 0.4，区分度 oracle_evidence − 最高 single_role 至少 0.2；阈值相等通过。drop_source 仅诊断，不参与业务拒绝。
 - 新目录重置 Stage 4，保留最近失败源状态及哈希，原因："Three verification fixes applied (D6/D7/D8/D9): FINAL format enforced, drop_source made diagnostic-only, oracle_evidence threshold adjusted to 0.4." 旧记录不改；本轮预算≤3,000,000 tokens，到人工审核门停止，不批准、不运行 Stage 5。阈值为观察后调整的 pilot 规则，不用于论文确认性结论。
+
+
+## 2026-12-01 — Stage 4 retry 6（S4-D11，用户批准）
+
+- S4-D11：drop_events:* 与 drop_source:* 均为 pilot 诊断，diagnostic_only=true、passed=true；保留原始 accuracy、match_rate 和分母，通过标记不表示答案正确。C1 public_text_added 已公开前提失效的回退规则，删除 k08 不保证信息缺失，因此该负对照不参与 Gate 4 拒绝。这是可见输入的限制，不是模型心理归因。
+- full_history ≥2/3，render.oracle_evidence_min=0.4，区分度 oracle_evidence − 最高 single_role ≥0.2；每档纳入全部适用 validation 情境 × ablation_runs，整批精确正确才成功，parse_error 留在分母计失败，负对照按格式错可能全对上界检查。缺失、环境或预算中断不推断通过，不补抽。
+- 先核验 s2=109accc13286e24e、s3=034fb8332b000f2e 不变，再在新目录重置 Stage 4，保留旧状态及哈希。理由："drop_events also made diagnostic (D11); Gate 4 had no non-diagnostic failures in round22." 旧证据只读，预算≤3,000,000 tokens；到人工审核门停止，不批准、不运行 Stage 5。
+- 本次规则为观察后调整的 pilot 准入规则，不作为论文确认性结论。
