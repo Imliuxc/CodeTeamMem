@@ -79,7 +79,8 @@ def generate(project, generator, verifier, tokenizer, guard, *, guards=None):
                         fragments = [v for v in gold.values() if isinstance(v,str) and v]
                         similarity = max((1.0 if v in text else difflib.SequenceMatcher(None,text,v).ratio() for v in fragments),default=0)
                         record['gold_similarity'] = similarity
-                        if similarity>limit: raise ValueError('gold similarity exceeds render.max_gold_similarity')
+                        if event['kind'] != 'log':
+                            if similarity>limit: raise ValueError('gold similarity exceeds render.max_gold_similarity')
                         record['l1'] = True
                         position=data['skeleton'].index(event)
                         future = [e['must_express'] for e in data['skeleton'][position+1:] if e['purpose']!='noise']

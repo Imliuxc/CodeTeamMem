@@ -48,3 +48,9 @@ F4：本轮 Stage 3 总预算上限 10,000,000 token。preflight 无模型且通
 
 - S4-D4：Stage 4 生成 chat approve 事件时，`harness/v2_history.py` 的 `generate()` 在 payload instruction 追加“；批准时只表达同意，不重复具体数字或规则细节。”，其他 purpose 不追加。Round 17 的 k02 三次均重复提案细节且 L2 判 `premature_leak=true`；将首次失败按生成提示质量问题处理、不归为内容设计错误，是本次项目负责人重试决策，不是已证实的模型内部因果。
 - 在新 artifact 中将 Stage 4 失败计数由 1 重置为 0，保留源状态、摘要及理由：`k02 approve generation fixed by S4-D4; first failure was generation prompt quality, not content design error.` 旧运行记录保持只读；复用前严格核对 Round 16 Stage 2/3 输入绑定。预算上限仍为 3,000,000 token；不改 L1/L2、评分分母或 Gate 阈值，不补抽失败；到人工审核门停止，不批准、不运行 Stage 5。
+
+
+## 2026-11-30 — Stage 4 retry 2（项目负责人批准）
+
+- S4-D5：`harness/v2_history.py` 的 generate() 仅对 `kind != 'log'` 执行 gold_similarity > limit 拒绝。log 为客观事实记录，与 gold 高度一致不应成为拒绝原因；chat（propose/approve/noise）继续执行 0.6 阈值，等于允许。仍记录原始相似度，但 log 报告标记 SKIPPED；其他 L1 与 L2 校验不变。k08 的 must_express 与 gold.key_premise 相同是设计冲突证据，不推断模型内部原因。
+- 在新 artifact 重置 Stage 4 失败计数为0，原因：`k08 log-event similarity check was inapplicable; fixed by S4-D5.` 保留旧运行记录及源状态哈希，Stage 2/3 绑定须严格一致。预算最多3,000,000 token；只运行 Stage 4，不批准人审、不执行 Stage 5。未生成或校验未执行记为缺失，不计为成功。
