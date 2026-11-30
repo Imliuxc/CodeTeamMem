@@ -112,8 +112,9 @@ def verification_items(project,case,public,sources):
     data=project.compiled[case]
     runs=project.config['verify']['ablation_runs']
     if type(runs) is not int or runs<1: raise ValueError('positive ablation_runs required')
-    for key in ('full_history_min','oracle_evidence_min','single_role_max'):
+    for key in ('full_history_min','single_role_max'):
         if not 0<=project.config['verify'][key]<=1: raise ValueError('invalid verification threshold')
+    if not 0<=project.config['render'].get('oracle_evidence_min',project.config['verify']['full_history_min'])<=1: raise ValueError('invalid oracle_evidence_min threshold')
     if not 0<=project.config['discrimination']['min_index']<=1: raise ValueError('invalid discrimination threshold')
     recipe=project.inputs[case]['recipe']
     operations={e['id']:e for e in recipe['evolution_chain']}
@@ -178,7 +179,7 @@ def summarize(project,case,public,sources,records):
         negative=name=='no_memory' or name.startswith(('single_role:','drop_events:'))
         threshold=cfg['verify']['single_role_max'] if negative else cfg['verify']['full_history_min']
         if name=='oracle_evidence':
-            threshold=cfg['verify']['oracle_evidence_min']
+            threshold=cfg['render'].get('oracle_evidence_min',cfg['verify']['full_history_min'])
         if name=='no_memory':
             setting=cfg['verify']['no_memory_max']
             threshold=(1/math.prod(len(a['values']) for a in project.inputs[case]['slot']['attributes'].values())+setting['margin']) if isinstance(setting, Mapping) else setting

@@ -92,7 +92,7 @@ def test_fixed_validation_ablation_replay(tmp_path):
     assert report['passed']
     assert all(r['denominator']>0 for r in report['ablations'])
     oracle=next(r for r in report['ablations'] if r['name']=='oracle_evidence')
-    assert oracle['threshold']==p.config['verify']['oracle_evidence_min']==0.4
+    assert oracle['threshold']==p.config['render']['oracle_evidence_min']==0.4
     # A score between the two thresholds must pass only the oracle gate.
     p.config['verify']['full_history_min']=1
     seen=0
