@@ -458,3 +458,11 @@ Round19 原始回答离线复核补充：full_history 的3次格式错为1次重
 - drop_source/drop_events 均仅诊断，diagnostic_only=true、passed=true 不代表答案正确；render.oracle_evidence_min=0.4，full_history ≥2/3，区分度 oracle_evidence − 最高 single_role ≥0.2。分母为各档全部适用 validation 情境 × ablation_runs；整批严格匹配才成功，parse_error 保留计失败，缺失、环境或预算中断不推断通过，不补抽。只作 pilot 准入，不作 Stage 5 论文测量。
 - 授权总预算≤1,000,000 tokens，仅验真；预定新目录重置理由为 "replay from round22 (D12); all diagnostic fixes in place." 旧记录只读，到人审门停止，不批准、不运行 Stage 5。
 - 实测前置绑定不满足：s2=379d2b061a9c5520、s3=ae6ccaa1e8de1d59，非要求的 109accc13286e24e / 034fb8332b000f2e。与 round22 逐字段比较，Stage 1 的 harness/project_factory.py 与 harness/v2_factory.py 哈希改变，继而改变下游摘要；这两个文件是 57df2e0（新增Stage4历史重放功能跳过生成直接重跑验真）的改动文件。未改写绑定或旧准入，未重置、未调用模型；只产生新编译目录及检查记录。证据：reports/stage4_retry7_20261201/binding_check.json、binding_diff.json。
+
+
+## 2026-12-01 — Stage 4 round25 replay（S4-D13，用户批准）
+
+- S4-D12 沿用：复用 round22 历史，仅重新验真。S4-D13：使用 `harness/run_stage4_replay.py` 直接调用 `v2_history.stage4(replay_from=...)`，避免修改 Stage 1 绑定的 v2_factory.py/project_factory.py；独立入口不在任何阶段绑定中。
+- 执行前确认 s2=109accc13286e24e、s3=034fb8332b000f2e。仅在新 artifact 重置 Stage 4，保存最近 failures["4"]>=1 的源状态及 SHA256；旧记录只读。理由："All verification fixes applied; using replay to avoid generation variance."
+- 各档以全部适用 validation 情境 × ablation_runs 为固定分母，整批严格匹配成功；parse_error 计失败，缺失、环境或预算中断不推断通过，不补抽。full_history ≥2/3，oracle_evidence ≥0.4，区分度（oracle_evidence 减最高 single_role）≥0.2；drop_source/drop_events 仅诊断、passed=True 不表示答案正确。
+- 本轮验真预算≤1,000,000 tokens；复制的历史生成调用不计本轮消耗。到人工审核门停止，不批准、不运行 Stage 5；pilot 准入结果不用于论文正式测量。
