@@ -1,5 +1,7 @@
 # CodeTeamMem：当前 V2 操作指南（2026-11-26）
 
+2026-12-01 S4-D10：`identifiers()` 以 MODULE_PATH 提取来源文本中的完整点分路径（如 `refunds.returns.settle_return`），修复反引号模块路径的 L1 白名单误拒绝；未知路径仍拒绝，其他 L1/L2 不变。统计来源为本轮 render_audit 全部计划事件：生成事件须 L1/L2 均通过，编译 diff 单列；未生成或未校验不算通过。验真仍按全部适用情境 × ablation_runs 整批精确匹配，格式错误计失败，缺失不推断通过。D6–D9 及 retry 5 预算、只读历史与停止规则见 [DECISIONS.md](DECISIONS.md)。
+
 仅支持 V2 项目流程。数据源为 `domains/` 与 `datasets/refund_v2/project.yaml`、`recipes/`；旧项目源码及执行分支已退役，历史运行记录留盘。设计依据见 [DESIGN_V2.md](DESIGN_V2.md)，完整判分和缺失证据规则见 [V2_NOTES](harness/V2_NOTES.md)。
 
 | Stage | 功能 | Gate |

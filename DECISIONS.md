@@ -1,5 +1,11 @@
 # 已合并决策日志
 
+## 2026-12-01 — Stage 4 retry 5（S4-D10，用户批准）
+
+- S4-D10：`harness/stream_vocabulary.py` 的 `identifiers()` 增加 MODULE_PATH 正则，提取完整点分模块路径，例如 `refunds.returns.settle_return`。完整路径出现在当前允许来源时，反引号引用可通过 L1 白名单；无来源支持的路径仍拒绝，其他 L1/L2 检查不变。此修复针对 k40 白名单拒绝，不预断本轮生成或 Gate 成功。
+- D6–D9 沿用下文已记录规则：严格 FINAL、drop_source 仅诊断、`render.oracle_evidence_min=0.4`；full_history ≥2/3，区分度 ≥0.2。验真分母为全部适用 validation 情境 × ablation_runs，整批精确匹配计成功；格式错误保留计失败，缺失或中断不推断通过，不补抽。
+- 核验 s2=109accc13286e24e、s3=034fb8332b000f2e 不变后，在新目录重置 Stage 4；保存旧状态及哈希，理由："k40 L1 whitelist fixed (D10); all five generation fixes applied." 旧记录只读；预算上限 3,000,000 tokens，到人工审核门停止，不批准、不运行 Stage 5。
+
 ## 2026-11-29 — Stage 3 round 2（项目负责人批准）
 
 全部条目已于 Round 14 合并到 DESIGN_V2.md 和 harness/V2_NOTES.md 的“DECISIONS.md 全量迁入”节（含 P1–P2、B1–B3、九项协议回填及统计段）。P1 由 Round 14 的必填 plan 参数契约取代；以下保留原始决策文字供溯源。
