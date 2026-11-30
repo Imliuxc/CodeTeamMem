@@ -48,6 +48,7 @@ def test_render_retry_only_event_and_compiler_diffs(tmp_path):
 
 def test_render_rejects_null_same_model_and_exhaustion(tmp_path):
     p=make_project(tmp_path)
+    p.config['render']['max_gold_similarity']=None
     with pytest.raises(ValueError,match='max_gold_similarity'):
         history.generate(p,Renderer(),Verifier(),Utf8BoundTokenizer(),BudgetGuard(100000,enabled=True))
     p.config['render']['max_gold_similarity']=1

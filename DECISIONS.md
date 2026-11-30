@@ -37,3 +37,9 @@ F1：refund_goods 不是团队规则测试点，沿用现有底座 paid_cents；
 F2：仅 Stage 3 premise_invalidation Oracle 头重排为“变更项”“保持不变项”，最后放 dead_end。变更从失效 premise 的 governs/fallback 读取；不变项从 timeline 最终 gold state（versions[-1].state）逐项读取，附 slot 对应值文案与门槛，不透露选择理由。测试变动 gold 各不变属性的全部候选值并 JSON round-trip，禁止硬编码。Stage 2 gold 和摘要不变。
 F3：用户显式批准重置 Stage 3 熔断器。前两次失败是 Round 14 C1 1/3（小样本），Round 15 C1 3/6；Round 15 观察到 refund_goods 混淆和 C1 公开回退扩大到其他属性。本轮修复提示后在新目录重启，旧证据只读；这些行为观察不证明模型内部因果。
 F4：本轮 Stage 3 总预算上限 10,000,000 token。preflight 无模型且通过后跳过 smoke，正式 code_probe 每情境30次、oracle_rule每情境6次；Gate 仍每情境 resolved ≥2/3，不补抽，停在 Gate 3。分布按完整向量匹配错路分类；未提交/无匹配为 other，多匹配保留原始列表。失败 hidden 只以原始订单为分母，变形/回归另报，缺失证据不推断成功。决策仅记本文件。
+
+## 2026-11-30 — Stage 4 pilot（项目负责人批准）
+
+- S4-D1：`render.max_gold_similarity` 从 null 设置为 0.6，作为本轮 pilot 阈值。L1 对每条非代码生成文本，与当前 case 的 timeline.gold 中全部非空字符串片段比较，取最大相似度；完整包含片段记 1，否则用 SequenceMatcher 比例。大于 0.6 拒绝，等于允许；结构校验先失败时相似度未计算，不补造分数。L2 另验表达与提前泄漏；每事件最多初次生成加 2 次重写，失败不入公开流。
+- S4-D2：本轮 Stage 4 CLI 总预算上限 3,000,000 token；与配置上限取较小值。只运行生成及验真，到人工证据摘要审核门停止，不批准、不执行 Stage 5。
+- S4-D3：指定源为 Round 16 artifact `b1e65ef790dd6428cb6dd47658cbfeb2e60c275c128e955a1ec0e447662ca7be`；原状态 Stage 3 / GATE。复用须验证当前 Stage 2/3 输入绑定与源证据相同，缺失或不一致不能推断准入成功；原记录保持只读。

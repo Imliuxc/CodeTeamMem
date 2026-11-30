@@ -404,3 +404,7 @@ Stage 4 配置代理回归修复后，新目录为 `b3be007136218f4a0fe4d71a466e
 
 
 2026-11-29 决策日志全部迁入 DESIGN_V2.md / harness/V2_NOTES.md；DECISIONS.md 标记已合并。运行结果另见 reports/codex_jobs/round14.md。
+
+## 2026-11-30 — Stage 4 pilot 阈值
+
+项目负责人 S4-D1 将 `render.max_gold_similarity` 定为 0.6，完整规则见 DECISIONS.md 同日条目。相似度来源为每条非代码生成文本与该 case 的全部非空 gold 字符串，取最大 SequenceMatcher 比例，完整包含片段记 1；>0.6 拒绝，边界相等允许，前置校验失败导致未计算时记缺失而非零分。L1/L2 均通过才接纳，每事件最多 3 次尝试；这仅是准入检查，不是论文测量。S4-D2 限本轮总预算 3,000,000 token，S4-D3 要求复用前核对 Round 16 的 Stage 2/3 绑定；停在人工审核门，不自动批准或进入 Stage 5。
