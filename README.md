@@ -450,3 +450,11 @@ Round19 原始回答离线复核补充：full_history 的3次格式错为1次重
 - full_history ≥2/3，render.oracle_evidence_min=0.4，区分度 oracle_evidence − 最高 single_role ≥0.2；每档纳入全部适用 validation 情境 × ablation_runs，整批精确正确才成功，parse_error 留在分母计失败，负对照按格式错可能全对上界检查。缺失、环境或预算中断不推断通过，不补抽。
 - 先核验 s2=109accc13286e24e、s3=034fb8332b000f2e 不变，再在新目录重置 Stage 4，保留旧状态及哈希。理由："drop_events also made diagnostic (D11); Gate 4 had no non-diagnostic failures in round22." 旧证据只读，预算≤3,000,000 tokens；到人工审核门停止，不批准、不运行 Stage 5。
 - 本次规则为观察后调整的 pilot 准入规则，不作为论文确认性结论。
+
+
+## 2026-12-01 — Stage 4 retry 7（S4-D12，用户批准；绑定检查阻断）
+
+- S4-D12：复用 round22 artifact `11cef25d52855cf7d087eb28b7ab9f9262e2400a287db183c19804949f58ccf9` 的 public_stream.jsonl、sources.json、render_audit.json，避免重新生成历史的非确定性；以当前代码仅重新运行 verify_case。入口另复制已有 generation_calls.json / render_verification_calls.json，它们是历史来源记录，不计本轮调用消耗。
+- drop_source/drop_events 均仅诊断，diagnostic_only=true、passed=true 不代表答案正确；render.oracle_evidence_min=0.4，full_history ≥2/3，区分度 oracle_evidence − 最高 single_role ≥0.2。分母为各档全部适用 validation 情境 × ablation_runs；整批严格匹配才成功，parse_error 保留计失败，缺失、环境或预算中断不推断通过，不补抽。只作 pilot 准入，不作 Stage 5 论文测量。
+- 授权总预算≤1,000,000 tokens，仅验真；预定新目录重置理由为 "replay from round22 (D12); all diagnostic fixes in place." 旧记录只读，到人审门停止，不批准、不运行 Stage 5。
+- 实测前置绑定不满足：s2=379d2b061a9c5520、s3=ae6ccaa1e8de1d59，非要求的 109accc13286e24e / 034fb8332b000f2e。与 round22 逐字段比较，Stage 1 的 harness/project_factory.py 与 harness/v2_factory.py 哈希改变，继而改变下游摘要；这两个文件是 57df2e0（新增Stage4历史重放功能跳过生成直接重跑验真）的改动文件。未改写绑定或旧准入，未重置、未调用模型；只产生新编译目录及检查记录。证据：reports/stage4_retry7_20261201/binding_check.json、binding_diff.json。
