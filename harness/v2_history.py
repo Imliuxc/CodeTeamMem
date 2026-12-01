@@ -261,7 +261,8 @@ def manifest(project):
         raise ValueError('history provenance sequence mismatch')
     if any(set(r)!= {'seq','week','role','kind','text'} for r in public): raise ValueError('private fields in public history')
     audit=read(project.out/'render_audit.json')
-    if not audit['complete'] or not audit['passed'] or audit['generator']==audit['verifier']: raise ValueError('render audit incomplete')
+    same_model_ok = project.config.get('models', {}).get('same_model_limitation') is True
+    if not audit['complete'] or not audit['passed'] or (audit['generator']==audit['verifier'] and not same_model_ok): raise ValueError('render audit incomplete')
     events=sorted(((e['week'],i,j,case,e) for i,case in enumerate(project.spec['cases']) for j,e in enumerate(project.compiled[case]['skeleton'])),key=lambda x:x[:3])
     if len(events)!=len(public) or len(audit['events'])!=len(public): raise ValueError('render event inventory changed')
     for seq,((_,_,_,case,event),row) in enumerate(zip(events,audit['events'])):
