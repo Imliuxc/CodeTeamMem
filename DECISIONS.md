@@ -106,3 +106,11 @@ Round19 原始回答离线复核补充：full_history 的3次格式错为1次重
 - 执行前确认 s2=109accc13286e24e、s3=034fb8332b000f2e。仅在新 artifact 重置 Stage 4，保存最近 failures["4"]>=1 的源状态及 SHA256；旧记录只读。理由："All verification fixes applied; using replay to avoid generation variance."
 - 各档以全部适用 validation 情境 × ablation_runs 为固定分母，整批严格匹配成功；parse_error 计失败，缺失、环境或预算中断不推断通过，不补抽。full_history ≥2/3，oracle_evidence ≥0.4，区分度（oracle_evidence 减最高 single_role）≥0.2；drop_source/drop_events 仅诊断、passed=True 不表示答案正确。
 - 本轮验真预算≤1,000,000 tokens；复制的历史生成调用不计本轮消耗。到人工审核门停止，不批准、不运行 Stage 5；pilot 准入结果不用于论文正式测量。
+
+
+## 2026-12-01 — Stage 4 round26 replay（S4-D14，用户批准）
+
+- S4-D14：manifest() 的生成/验真模型身份检查与 require_models() 一致：仅 models.same_model_limitation 为布尔 true 时允许同模型；未设置、false、字符串和整数均不放行同模型。修复已在 376c412（修复manifest在same_model_limitation时的生成验真模型同一性检查）实现。例：本项目 generator/verifier 均为 deepseek-v4-1-flash-260910，显式 true 允许继续审核，但不证明独立验真；其余完整性与原始证据重算检查保留。
+- 执行前核验 s2=109accc13286e24e、s3=034fb8332b000f2e 不变；新 artifact 继承已通过的 Stage 2/3 准入，以 round22 历史重跑 Stage 4，旧运行记录只读。round25 的 Gate 4 通过不替代本轮结果。
+- 沿用 S4-D13 统计规则：各档全部适用 validation 情境 × ablation_runs，整批严格匹配；parse_error 计失败，缺失、环境或预算中断不推断通过，不补抽。full_history ≥2/3、oracle_evidence ≥0.4、区分度（oracle_evidence 减最高 single_role）≥0.2；drop_source/drop_events 仅诊断。结果仅为 pilot 准入。
+- 本轮新调用预算≤1,000,000 tokens；历史生成调用复制保留、不计本轮消耗。输出 review_digest 后停于 awaiting_review；不批准、不运行 Stage 5。
